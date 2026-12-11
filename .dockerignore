@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.git/
+.gitignore
+*.db
+.env
+bot.log
+*.ogg
+*.mp3
+*.pdf

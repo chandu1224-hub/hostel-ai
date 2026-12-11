@@ -1,10 +1,12 @@
 """Telegram handlers: commands, free text and voice notes."""
 import asyncio
 import html
+import json
 import os
 import re
 import tempfile
 import time
+from datetime import datetime
 
 from telegram import Update
 from telegram.ext import CommandHandler, ContextTypes, MessageHandler, filters
@@ -71,7 +73,8 @@ WELCOME = (
     "/vacating – upcoming vacating dates\n"
     "/add – add a tenant\n"
     "/paid – record a payment\n"
-    "/vacate – free a bed\n\n"
+    "/vacate – free a bed\n"
+    "/backup – download all data as JSON\n\n"
     "🎤 Just send a voice note — I’ll answer in the same language.\n"
     "📸 Send a photo of your register page — I’ll read it and update the sheet."
 )
@@ -260,6 +263,23 @@ async def cmd_vacate(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         f"✅ *{result['tenant']}* has vacated. "
         f"Bed {result['bed_freed'] or '—'} is now vacant.",
         parse_mode="Markdown",
+    )
+
+
+async def cmd_backup(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Send a JSON copy of every bed, tenant and payment."""
+    if not _auth(update):
+        return await _deny(update)
+    data = await asyncio.to_thread(db.dump)
+    payload = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
+    await update.message.reply_document(
+        document=payload,
+        filename=f"hostel_backup_{stamp}.json",
+        caption=(
+            f"📦 Backup: {len(data['beds'])} beds, {len(data['tenants'])} tenants, "
+            f"{len(data['payments'])} payments"
+        ),
     )
 
 
@@ -580,6 +600,7 @@ def register(app) -> None:
     app.add_handler(CommandHandler("add", cmd_add))
     app.add_handler(CommandHandler("paid", cmd_paid))
     app.add_handler(CommandHandler("vacate", cmd_vacate))
+    app.add_handler(CommandHandler("backup", cmd_backup))
 
     app.add_handler(
         MessageHandler(filters.PHOTO | filters.Document.IMAGE, on_photo)

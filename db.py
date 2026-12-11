@@ -1,4 +1,8 @@
-"""SQLite data layer for the PG (paying-guest) manager bot.
+"""Data layer for the PG (paying-guest) manager bot.
+
+Two backends, same code:
+  * SQLite   - used on your PC (DB_URL empty -> hostel.db next to the code)
+  * Postgres - used in the cloud (DB_URL set, e.g. a free Neon database)
 
 Tables
 ------
@@ -6,11 +10,12 @@ beds     : one row per physical bed
 tenants  : one row per tenant (active or vacated)
 payments : rent payments recorded against a tenant
 """
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
-from config import DB_PATH
+from config import DB_PATH, DB_URL
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS beds (
@@ -55,6 +60,50 @@ CREATE INDEX IF NOT EXISTS idx_tenants_status ON tenants(status);
 CREATE INDEX IF NOT EXISTS idx_payments_tenant ON payments(tenant_id);
 """
 
+# Same tables, Postgres spelling (used when DB_URL is set).
+PG_SCHEMA = """
+CREATE TABLE IF NOT EXISTS beds (
+    id      BIGSERIAL PRIMARY KEY,
+    label   TEXT UNIQUE NOT NULL,
+    room    TEXT,
+    rent    DOUBLE PRECISION,
+    status  TEXT NOT NULL DEFAULT 'vacant'
+);
+
+CREATE TABLE IF NOT EXISTS tenants (
+    id                BIGSERIAL PRIMARY KEY,
+    name              TEXT NOT NULL,
+    phone             TEXT,
+    emergency_contact TEXT,
+    workplace         TEXT,
+    work_location     TEXT,
+    location          TEXT,
+    agreed_days       INTEGER,
+    rent_amount       DOUBLE PRECISION,
+    advance_amount    DOUBLE PRECISION,
+    advance_status    TEXT DEFAULT 'pending',
+    join_date         TEXT,
+    vacating_date     TEXT,
+    bed_id            BIGINT REFERENCES beds(id),
+    status            TEXT NOT NULL DEFAULT 'active',
+    notes             TEXT,
+    created_at        TEXT DEFAULT (now()::text),
+    updated_at        TEXT DEFAULT (now()::text)
+);
+
+CREATE TABLE IF NOT EXISTS payments (
+    id        BIGSERIAL PRIMARY KEY,
+    tenant_id BIGINT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    amount    DOUBLE PRECISION NOT NULL,
+    month     TEXT,
+    paid_on   TEXT,
+    note      TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_tenants_status ON tenants(status);
+CREATE INDEX IF NOT EXISTS idx_payments_tenant ON payments(tenant_id);
+"""
+
 # Columns the owner (or the AI) is allowed to write.
 FIELDS = [
     "name",
@@ -74,13 +123,92 @@ FIELDS = [
 
 
 # --------------------------------------------------------------------------
-# connection helpers
+# connection helpers (SQLite on the PC, Postgres in the cloud)
 # --------------------------------------------------------------------------
+class _PgCursor:
+    """Make a psycopg cursor look like the sqlite3 one used everywhere else."""
+
+    def __init__(self, cur):
+        self._cur = cur
+
+    def fetchone(self):
+        row = self._cur.fetchone()
+        return dict(row) if row is not None else None
+
+    def fetchall(self):
+        return [dict(r) for r in self._cur.fetchall()]
+
+    def __iter__(self):
+        for row in self._cur:
+            yield dict(row)
+
+
+class _PgConnection:
+    """Small shim so the rest of the code can keep writing `?` placeholders."""
+
+    def __init__(self, dsn: str):
+        import psycopg
+        from psycopg.rows import dict_row
+
+        self._conn = psycopg.connect(dsn, row_factory=dict_row)
+        self.lastrowid = None
+
+    # -- SQL dialect translation ------------------------------------------
+    @staticmethod
+    def _translate(sql: str) -> str:
+        sql = sql.strip()
+        conflict = ""
+        if "INSERT OR IGNORE" in sql:
+            sql = sql.replace("INSERT OR IGNORE INTO", "INSERT INTO")
+            conflict = " ON CONFLICT DO NOTHING"
+        sql = sql.replace(" COLLATE NOCASE", "")
+        sql = re.sub(r"\bLIKE\b", "ILIKE", sql)
+        sql = sql.replace("CURRENT_TIMESTAMP", "(now()::text)")
+        sql = sql.replace("?", "%s")
+        return sql + conflict
+
+    # -- sqlite-compatible API --------------------------------------------
+    def execute(self, sql: str, params=None):
+        cur = self._conn.cursor()
+        cur.execute(self._translate(sql), list(params) if params else None)
+        self.lastrowid = None
+        return _PgCursor(cur)
+
+    def insert_id(self, sql: str, params) -> int:
+        cur = self._conn.cursor()
+        cur.execute(self._translate(sql) + " RETURNING id", list(params))
+        self.lastrowid = int(cur.fetchone()["id"])
+        return self.lastrowid
+
+    def executescript(self, script: str) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(script)
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+    def rollback(self) -> None:
+        self._conn.rollback()
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+def _insert_id(conn, sql: str, params) -> int:
+    """INSERT that returns the new row id on both backends."""
+    if isinstance(conn, _PgConnection):
+        return conn.insert_id(sql, params)
+    return conn.execute(sql, params).lastrowid
+
+
 @contextmanager
 def connection():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
+    if DB_URL:
+        conn = _PgConnection(DB_URL)
+    else:
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
     try:
         yield conn
         conn.commit()
@@ -93,7 +221,7 @@ def connection():
 
 def init_db() -> None:
     with connection() as conn:
-        conn.executescript(SCHEMA)
+        conn.executescript(PG_SCHEMA if DB_URL else SCHEMA)
 
 
 # --------------------------------------------------------------------------
@@ -116,8 +244,8 @@ def _due(conn, tenant):
         return None, 0
     cycle = int(tenant["agreed_days"] or 30)
     paid = conn.execute(
-        "SELECT COUNT(*) FROM payments WHERE tenant_id=?", (tenant["id"],)
-    ).fetchone()[0]
+        "SELECT COUNT(*) AS n FROM payments WHERE tenant_id=?", (tenant["id"],)
+    ).fetchone()["n"]
     due = joined + timedelta(days=cycle * paid)
     overdue = max(0, (date.today() - due).days)
     return due.isoformat(), overdue
@@ -231,11 +359,11 @@ def add_tenant(data: dict) -> int:
             values.append(data[field])
 
     with connection() as conn:
-        cur = conn.execute(
+        tid = _insert_id(
+            conn,
             f"INSERT INTO tenants ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
             values,
         )
-        tid = cur.lastrowid
         if bed:
             _assign(conn, tid, bed)
         return tid
@@ -324,7 +452,9 @@ def stats() -> dict:
             r["status"]: r["n"]
             for r in conn.execute("SELECT status, COUNT(*) AS n FROM beds GROUP BY status")
         }
-        active = conn.execute("SELECT COUNT(*) FROM tenants WHERE status='active'").fetchone()[0]
+        active = conn.execute(
+            "SELECT COUNT(*) AS n FROM tenants WHERE status='active'"
+        ).fetchone()["n"]
     dues = rent_report()
     soon = vacating_report(30)
     return {
@@ -397,3 +527,21 @@ def payments_for(tenant_name: str) -> list[dict]:
                 (tenant["id"],),
             ).fetchall()
         ]
+
+# --------------------------------------------------------------------------
+# backup
+# --------------------------------------------------------------------------
+def dump() -> dict:
+    """Everything in the database, as plain JSON-friendly data."""
+    with connection() as conn:
+        return {
+            "exported_at": datetime.now().isoformat(timespec="seconds"),
+            "backend": "postgres" if DB_URL else "sqlite",
+            "beds": [dict(r) for r in conn.execute("SELECT * FROM beds ORDER BY id")],
+            "tenants": [
+                dict(r) for r in conn.execute("SELECT * FROM tenants ORDER BY id")
+            ],
+            "payments": [
+                dict(r) for r in conn.execute("SELECT * FROM payments ORDER BY id")
+            ],
+        }

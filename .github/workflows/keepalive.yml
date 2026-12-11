@@ -1,0 +1,36 @@
+name: keep-alive
+
+# Render's free services sleep after 15 minutes of no web traffic.
+# This ping keeps the bot awake around the clock (no card, no extra account).
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping the bot
+        env:
+          URL: ${{ vars.BOT_URL }}
+        run: |
+          if [ -z "$URL" ]; then
+            echo "BOT_URL repository variable is not set - skipping."
+            exit 0
+          fi
+          for i in 1 2 3; do
+            if curl -fsS --max-time 60 "$URL"; then
+              echo "Bot is awake."
+              exit 0
+            fi
+            echo "Attempt $i failed, retrying..."
+            sleep 20
+          done
+          echo "Bot did not respond."
+          exit 1

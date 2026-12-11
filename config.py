@@ -30,8 +30,14 @@ GROQ_MODEL = _get("GROQ_MODEL", "openai/gpt-oss-120b")
 GROQ_STT_MODEL = _get("GROQ_STT_MODEL", "whisper-large-v3-turbo")
 GROQ_VISION_MODEL = _get("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
 
-# Database file
+# Database: leave DB_URL empty to use the local SQLite file (hostel.db).
+# Set DB_URL to a Postgres connection string when running in the cloud,
+# e.g. postgresql://user:pass@host/db?sslmode=require
+DB_URL = _get("DB_URL")
 DB_PATH = _get("DB_PATH", "hostel.db")
+
+# Port for the tiny health endpoint. Cloud hosts set PORT automatically.
+PORT = _get("PORT", "7860")
 
 # Local whisper fallback (only used when GROQ_API_KEY is missing AND
 # faster-whisper is installed)

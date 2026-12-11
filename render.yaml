@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: hostel-ai
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: GROQ_STT_MODEL
+        value: whisper-large-v3-turbo
+      - key: GROQ_VISION_MODEL
+        value: qwen/qwen3.8-27b
+      - key: OWNER_CHAT_ID
+        value: "6800661851"
+      - key: DB_URL
+        sync: false
+      - key: PORT
+        value: "10000"

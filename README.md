@@ -86,6 +86,7 @@ Type `DELETE` to confirm. It clears beds, tenants and payments.
 | `/add Name \| phone \| workplace \| bed \| rent \| advance \| join_date` | Add tenant |
 | `/paid Ravi` or `/paid Ravi 6000` | Record a rent payment |
 | `/vacate Ravi [YYYY-MM-DD]` | Tenant left → free the bed |
+| `/backup` | Download every bed, tenant and payment as a JSON file |
 
 Natural language works too — with an LLM key the bot understands free-form
 requests, makes the changes, and confirms them.
@@ -106,7 +107,8 @@ payments(id, tenant_id, amount, month, paid_on)
 - Next rent due = `join_date + agreed_days × payments recorded`
 - A bed is **occupied** iff an active tenant points at it
 
-Everything is stored in `hostel.db` (SQLite) — no server or paid database needed.
+Everything is stored either in `hostel.db` (SQLite, on your PC) or in Postgres
+(when `DB_URL` is set) — the same code runs against both.
 
 ---
 
@@ -148,7 +150,27 @@ voice note from creating or renaming tenants by mistake.
 
 ---
 
-## 5. Moving to WhatsApp later
+## 6. Run it in the cloud (free, no card)
+
+So the bot keeps working when your PC is off — or gone — deploy it to **Render**
+(code) and **Neon** (Postgres). Full click-by-click guide: **[DEPLOY.md](DEPLOY.md)**.
+
+```powershell
+# 1. point at the cloud database and copy your data up
+$env:DB_URL = "postgresql://..."
+.venv\Scripts\python.exe migrate.py
+
+# 2. Render reads render.yaml, builds the Dockerfile and runs bot.py
+# 3. keep it awake with a free 5-minute ping (cron-job.org or the bundled workflow)
+```
+
+After that: GitHub holds the code, Neon holds the data, Render runs the bot, and
+your PC is optional. Never run the local copy and the cloud copy at the same time
+(one Telegram bot can only have one poller).
+
+---
+
+## 7. Moving to WhatsApp later
 
 The Telegram handlers are the only Telegram-specific code. The reusable core is:
 
@@ -163,10 +185,11 @@ multiple PG owners.
 
 ---
 
-## 6. Notes for production
+## 8. Notes for production
 
-- Put `hostel.db` on a backup schedule; it is the only source of truth.
-- Set `OWNER_CHAT_ID` so only you can use the bot.
+- Keep `OWNER_CHAT_ID` set so only you can use the bot.
+- Back up with `/backup` now and then; in the cloud, Neon also keeps a history
+  window for point-in-time restore.
 - Free tiers have daily limits — for commercial use, upgrade Groq/Gemini or
   self-host a model.
 - To turn text replies into true Telegram *voice notes* (instead of audio files),
