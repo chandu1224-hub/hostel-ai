@@ -79,7 +79,9 @@ def main() -> None:
     handlers.register(app)
 
     print("✅ PG Manager AI is running. Press Ctrl+C to stop.")
-    app.run_polling(drop_pending_updates=True, allowed_updates=["message"])
+    # Keep queued updates: if the host was asleep or restarting, the owner's
+    # message must still be answered when the bot comes back.
+    app.run_polling(drop_pending_updates=False, allowed_updates=["message"])
 
 
 if __name__ == "__main__":

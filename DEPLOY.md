@@ -18,23 +18,33 @@ Telegram  ->  Render (runs bot.py 24/7)  ->  Neon (Postgres database)
 
 ---
 
-## Step 1 — Create the free database (Neon)
+## Step 1 — Get the free database (Neon)
 
-1. Open <https://neon.com> → **Sign up** with GitHub (`chandu1224-hub`). No card.
-2. **Create project**:
-   - Name: `hostel-ai`
-   - Postgres version: 16
-   - Region: **AWS ap-southeast-1 (Singapore)** — closest to Chennai
-3. On the project dashboard press **Connect** and copy the connection string.
-   It looks like:
+A database is already prepared for you, with your beds and tenants copied in.
+
+**Option A — claim the prepared database (fastest)**
+1. Open the claim link from the chat and sign in with GitHub (`chandu1224-hub`).
+2. Press **Claim**. The database becomes permanently yours (unclaimed databases
+   expire after 72 hours).
+3. The connection string already given to you stays valid.
+
+**Option B — create your own project**
+1. Open <https://neon.com> → **Sign up** with GitHub. No card.
+2. **Create project** → Name `hostel-ai` → Region **AWS us-east-2 (Ohio)**.
+   Keep Ohio: the Render service also runs in Ohio, so the bot reaches the
+   database in a few milliseconds instead of ~250 ms.
+3. Press **Connect** and copy the connection string:
    ```
-   postgresql://neondb_owner:xxxx@ep-cool-name-123456.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
+   postgresql://neondb_owner:xxxx@ep-...-pooler.c-9.us-east-2.aws.neon.tech/neondb?sslmode=require
    ```
-   Keep it secret — it is the key to your data.
+
+> The database is the only place your data lives in the cloud. Keep the
+> connection string private — it is the password to your register.
 
 ## Step 2 — Copy your current data into Neon
 
-In this folder on your PC:
+Already done if you claimed the prepared database. To re-sync later
+(e.g. after editing on your PC), run:
 
 ```powershell
 $env:DB_URL = "paste the connection string here"
@@ -76,10 +86,12 @@ sleeping bot cannot answer you. Two free ways to stop that:
 2. **Create cronjob** → URL = your Render URL → schedule **every 5 minutes**.
 3. Save. Test run should return `200`.
 
-**Option B — GitHub Actions (no extra account, every 10 min)**
+**Option B — GitHub Actions (no extra account, every 5 min)**
 1. GitHub → repo → **Settings → Secrets and variables → Actions → Variables**.
 2. **New repository variable**: name `BOT_URL`, value = your Render URL.
 3. The workflow `.github/workflows/keepalive.yml` pings it automatically.
+   GitHub sometimes delays scheduled runs by a few minutes, so Option A is
+   more reliable.
 
 ## Step 5 — Switch over
 

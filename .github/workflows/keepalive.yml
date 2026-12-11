@@ -4,7 +4,7 @@ name: keep-alive
 # This ping keeps the bot awake around the clock (no card, no extra account).
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 concurrency:

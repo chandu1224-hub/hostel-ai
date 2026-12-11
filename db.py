@@ -143,14 +143,42 @@ class _PgCursor:
             yield dict(row)
 
 
+_pool = None
+
+
+def _get_pool():
+    """One shared pool of Postgres connections.
+
+    Opening a Neon connection takes ~1.5s, so connections are reused instead of
+    opened per helper call.
+    """
+    global _pool
+    if _pool is None:
+        from psycopg.rows import dict_row
+        from psycopg_pool import ConnectionPool
+
+        _pool = ConnectionPool(
+            DB_URL,
+            min_size=0,
+            max_size=4,
+            timeout=30,
+            kwargs={
+                "row_factory": dict_row,
+                "prepare_threshold": None,  # safe with poolers
+                "connect_timeout": 20,      # Neon cold start
+            },
+            check=ConnectionPool.check_connection,
+            open=True,
+        )
+    return _pool
+
+
 class _PgConnection:
     """Small shim so the rest of the code can keep writing `?` placeholders."""
 
-    def __init__(self, dsn: str):
-        import psycopg
-        from psycopg.rows import dict_row
-
-        self._conn = psycopg.connect(dsn, row_factory=dict_row)
+    def __init__(self, raw, owns: bool = False):
+        self._conn = raw
+        self._owns = owns
         self.lastrowid = None
 
     # -- SQL dialect translation ------------------------------------------
@@ -191,7 +219,8 @@ class _PgConnection:
         self._conn.rollback()
 
     def close(self) -> None:
-        self._conn.close()
+        if self._owns:
+            self._conn.close()
 
 
 def _insert_id(conn, sql: str, params) -> int:
@@ -204,11 +233,14 @@ def _insert_id(conn, sql: str, params) -> int:
 @contextmanager
 def connection():
     if DB_URL:
-        conn = _PgConnection(DB_URL)
-    else:
-        conn = sqlite3.connect(DB_PATH)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
+        # pool.connection() commits on success and rolls back on error.
+        with _get_pool().connection() as raw:
+            yield _PgConnection(raw)
+        return
+
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
     try:
         yield conn
         conn.commit()
@@ -227,14 +259,28 @@ def init_db() -> None:
 # --------------------------------------------------------------------------
 # small helpers
 # --------------------------------------------------------------------------
+# One query that carries the bed label and payment count, so listing tenants
+# does not turn into 2 queries per tenant (slow on a cloud database).
+TENANT_SELECT = (
+    "SELECT t.*, b.label AS bed_label, "
+    "(SELECT COUNT(*) FROM payments p WHERE p.tenant_id = t.id) AS paid_count "
+    "FROM tenants t LEFT JOIN beds b ON b.id = t.bed_id"
+)
+
+
 def _bed_label(conn, tenant) -> str | None:
+    try:
+        if "bed_label" in tenant.keys():
+            return tenant["bed_label"]
+    except AttributeError:
+        pass
     if not tenant["bed_id"]:
         return None
     row = conn.execute("SELECT label FROM beds WHERE id=?", (tenant["bed_id"],)).fetchone()
     return row["label"] if row else None
 
 
-def _due(conn, tenant):
+def _due(conn, tenant, paid_count=None):
     """Return (next_due_iso, days_overdue) for one tenant."""
     if not tenant["join_date"]:
         return None, 0
@@ -243,19 +289,22 @@ def _due(conn, tenant):
     except ValueError:
         return None, 0
     cycle = int(tenant["agreed_days"] or 30)
-    paid = conn.execute(
-        "SELECT COUNT(*) AS n FROM payments WHERE tenant_id=?", (tenant["id"],)
-    ).fetchone()["n"]
-    due = joined + timedelta(days=cycle * paid)
+    if paid_count is None:
+        paid_count = conn.execute(
+            "SELECT COUNT(*) AS n FROM payments WHERE tenant_id=?", (tenant["id"],)
+        ).fetchone()["n"]
+    due = joined + timedelta(days=cycle * int(paid_count))
     overdue = max(0, (date.today() - due).days)
     return due.isoformat(), overdue
 
 
 def _tenant_dict(conn, tenant) -> dict:
     data = dict(tenant)
-    data["bed"] = _bed_label(conn, tenant)
+    paid_count = data.pop("paid_count", None)
+    bed_label = data.pop("bed_label", None)
+    data["bed"] = bed_label if bed_label is not None else _bed_label(conn, tenant)
     if tenant["status"] == "active":
-        data["next_due"], data["days_overdue"] = _due(conn, tenant)
+        data["next_due"], data["days_overdue"] = _due(conn, tenant, paid_count)
     else:
         data["next_due"], data["days_overdue"] = None, 0
     return data
@@ -298,11 +347,11 @@ def find_tenant(name: str, active_only: bool = False):
     name = (name or "").strip()
     if not name:
         return None
-    sql = "SELECT * FROM tenants WHERE name LIKE ?"
+    sql = TENANT_SELECT + " WHERE t.name LIKE ?"
     params: list = [f"%{name}%"]
     if active_only:
-        sql += " AND status = 'active'"
-    sql += " ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END, id DESC LIMIT 1"
+        sql += " AND t.status = 'active'"
+    sql += " ORDER BY CASE t.status WHEN 'active' THEN 0 ELSE 1 END, t.id DESC LIMIT 1"
     with connection() as conn:
         row = conn.execute(sql, params).fetchone()
         return dict(row) if row else None
@@ -311,21 +360,21 @@ def find_tenant(name: str, active_only: bool = False):
 def list_tenants(query: str | None = None, include_vacated: bool = False) -> list[dict]:
     where, params = [], []
     if not include_vacated:
-        where.append("status = 'active'")
+        where.append("t.status = 'active'")
     if query:
-        where.append("name LIKE ?")
+        where.append("t.name LIKE ?")
         params.append(f"%{query}%")
-    sql = "SELECT * FROM tenants"
+    sql = TENANT_SELECT
     if where:
         sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY name COLLATE NOCASE"
+    sql += " ORDER BY LOWER(t.name)"
     with connection() as conn:
         return [_tenant_dict(conn, t) for t in conn.execute(sql, params).fetchall()]
 
 
 def tenant_by_id(tid: int):
     with connection() as conn:
-        row = conn.execute("SELECT * FROM tenants WHERE id=?", (tid,)).fetchone()
+        row = conn.execute(TENANT_SELECT + " WHERE t.id=?", (tid,)).fetchone()
         return _tenant_dict(conn, row) if row else None
 
 
@@ -471,14 +520,14 @@ def rent_report() -> list[dict]:
     """Active tenants whose current rent cycle looks unpaid / overdue."""
     out = []
     with connection() as conn:
-        rows = conn.execute("SELECT * FROM tenants WHERE status='active'").fetchall()
+        rows = conn.execute(TENANT_SELECT + " WHERE t.status='active'").fetchall()
         for tenant in rows:
-            due, overdue = _due(conn, tenant)
+            due, overdue = _due(conn, tenant, tenant["paid_count"])
             if due and overdue > 0:
                 out.append(
                     {
                         "name": tenant["name"],
-                        "bed": _bed_label(conn, tenant),
+                        "bed": tenant["bed_label"],
                         "rent": tenant["rent_amount"],
                         "due_date": due,
                         "days_overdue": overdue,
@@ -494,8 +543,8 @@ def vacating_report(days: int = 60) -> list[dict]:
     out = []
     with connection() as conn:
         rows = conn.execute(
-            "SELECT * FROM tenants WHERE status='active' "
-            "AND vacating_date IS NOT NULL AND vacating_date <> ''"
+            TENANT_SELECT + " WHERE t.status='active' "
+            "AND t.vacating_date IS NOT NULL AND t.vacating_date <> ''"
         ).fetchall()
         for tenant in rows:
             try:
