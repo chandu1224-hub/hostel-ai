@@ -79,19 +79,16 @@ Run it again any time you want to push your local data up to the cloud.
 ## Step 4 — Keep it awake
 
 Render's free web service sleeps after 15 minutes without visitors, and a
-sleeping bot cannot answer you. Two free ways to stop that:
+sleeping bot cannot answer you. **This is handled automatically:** the bot pings
+its own public URL every 5 minutes (`RENDER_EXTERNAL_URL`), which counts as
+incoming traffic.
 
-**Option A — cron-job.org (recommended, checks every 5 min)**
-1. <https://cron-job.org> → sign up free.
-2. **Create cronjob** → URL = your Render URL → schedule **every 5 minutes**.
-3. Save. Test run should return `200`.
+Optional extra belt-and-braces:
 
-**Option B — GitHub Actions (no extra account, every 5 min)**
-1. GitHub → repo → **Settings → Secrets and variables → Actions → Variables**.
-2. **New repository variable**: name `BOT_URL`, value = your Render URL.
-3. The workflow `.github/workflows/keepalive.yml` pings it automatically.
-   GitHub sometimes delays scheduled runs by a few minutes, so Option A is
-   more reliable.
+**cron-job.org** — <https://cron-job.org> → free account → **Create cronjob** →
+URL = your Render URL → every 5 minutes. GitHub Actions also has a backup ping
+(`.github/workflows/keepalive.yml`, variable `BOT_URL`), but GitHub can pause
+scheduled workflows, so it is only a fallback.
 
 ## Step 5 — Switch over
 

@@ -1,0 +1,11 @@
+You're welcome — it's all running now.
+
+Quick reference for later:
+
+- **Bot:** @hostelai_bot (cloud, works with your PC off)
+- **Dashboard:** https://hostel-ai-mm08.onrender.com
+- **Code:** https://github.com/chandu1224-hub/hostel-ai
+- **Backup:** send `/backup` in chat
+- **Don't run `run.bat`** while the cloud one is live
+
+When you're ready to replace the demo data with your real rooms and tenants, just message me — either voice, a photo of your register, or I'll clear it for you.

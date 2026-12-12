@@ -1,7 +1,10 @@
 """Entry point: start the Telegram bot."""
 import logging
+import os
 import sys
 import threading
+import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from telegram.ext import Application
@@ -20,11 +23,14 @@ logging.basicConfig(
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
+STARTED = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
+
+
 class _Health(BaseHTTPRequestHandler):
     """Small 200 OK endpoint so cloud hosts know the bot is alive."""
 
     def do_GET(self):  # noqa: N802
-        body = b"PG Manager AI is running\n"
+        body = f"PG Manager AI is running (since {STARTED})\n".encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -52,12 +58,43 @@ def _start_health_server() -> None:
 
 def _in_cloud() -> bool:
     """True only on a hosting platform, so a local run stays quiet."""
-    import os
-
     return any(
         os.getenv(name)
         for name in ("PORT", "RENDER", "SPACE_ID", "DYNO", "KOYEB_APP_NAME")
     )
+
+
+def _self_ping_url() -> str:
+    """The bot's own public address, if the host tells us."""
+    url = os.getenv("RENDER_EXTERNAL_URL") or os.getenv("PUBLIC_URL")
+    if url:
+        return url.rstrip("/") + "/"
+    host = os.getenv("RENDER_EXTERNAL_HOSTNAME")
+    return f"https://{host}/" if host else ""
+
+
+def _start_self_ping() -> None:
+    """Free hosts sleep after ~15 min without web traffic.
+
+    The bot pings its own public URL every 5 minutes, which counts as an
+    incoming request and keeps the instance awake with no extra account.
+    """
+    url = _self_ping_url()
+    if not url:
+        return
+
+    def loop() -> None:
+        time.sleep(45)  # let the app finish starting first
+        while True:
+            try:
+                with urllib.request.urlopen(url, timeout=30) as response:
+                    response.read(1)
+            except Exception as exc:  # noqa: BLE001 - keep pinging
+                print(f"[keepalive] ping failed: {exc}")
+            time.sleep(300)  # every 5 minutes
+
+    threading.Thread(target=loop, daemon=True).start()
+    print(f"[keepalive] self-ping every 5 min -> {url}")
 
 
 def main() -> None:
@@ -73,7 +110,9 @@ def main() -> None:
     db.init_db()
     print(f"[db] using {'Postgres' if config.DB_URL else 'SQLite (' + config.DB_PATH + ')'}")
 
-    _start_health_server() if _in_cloud() else None
+    if _in_cloud():
+        _start_health_server()
+        _start_self_ping()
 
     app = Application.builder().token(config.BOT_TOKEN).build()
     handlers.register(app)
