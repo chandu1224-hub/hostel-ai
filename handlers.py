@@ -421,8 +421,10 @@ async def _send_answer(
         try:
             path = await asyncio.to_thread(voice.speak, reply, lang)
             with open(path, "rb") as audio:
-                await message.reply_audio(audio, title="PG Manager", reply_markup=reply_markup)
+                await message.reply_voice(voice=audio, reply_markup=reply_markup)
             os.remove(path)
+            # Telegram voice notes are paired with their readable text answer.
+            await message.reply_text(reply)
             return
         except Exception as exc:  # noqa: BLE001
             print(f"[tts] failed: {exc}")
@@ -783,9 +785,6 @@ async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not media:
         return
 
-    # Give an immediate animated acknowledgement for every voice/audio prompt.
-    await _send_animated_feedback(message, "wait")
-
     path = os.path.join(
         tempfile.gettempdir(),
         f"pg_voice_{message.chat_id}_{message.message_id}.ogg",
@@ -809,24 +808,43 @@ async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             return await message.reply_text("🎤 I didn’t catch any words — please try again.")
 
         if await _handle_pending(update, transcript, as_voice=True):
-            await _send_animated_feedback(message, "success")
             return
 
         # "Give it as text / table / PDF" overrides the voice reply.
         fmt = report.detect_output(transcript)
         if fmt:
             await _reply_in_format(message, transcript, lang, fmt)
-            await _send_animated_feedback(message, "success")
             return
 
         reply, lang = await _process(update, transcript, lang)
 
-        # Voice in -> voice out only (no text echo, no transcription).
+        # Keep language matched from the actual answer text, not Whisper's label.
         audio_lang = nlp.detect_lang(reply) or lang
         pending_item = PENDING.get(message.chat_id)
         markup = _confirm_markup(pending_item["token"]) if pending_item and pending_item.get("token") else None
+
+        # Bed/occupancy questions get a detailed, live animated visual report.
+        bed_intent = nlp.detect_intent(transcript)
+        if bed_intent in ("stats", "vacant_list", "occupied_list", "tenants"):
+            report_path = None
+            try:
+                import cards
+                report_path = await asyncio.to_thread(cards.render_bed_report, audio_lang)
+                caption = (
+                    "படுக்கை நிலவரம் · தற்போதைய விவரங்கள்"
+                    if audio_lang == "ta"
+                    else "Bed occupancy · Current bed-by-bed details"
+                )
+                with open(report_path, "rb") as animation:
+                    await message.reply_animation(animation=animation, caption=caption)
+            except Exception as exc:  # noqa: BLE001 - visual is optional
+                print(f"[bed-report] render/send failed: {exc}")
+            finally:
+                if report_path and os.path.exists(report_path):
+                    os.remove(report_path)
+
+        # Text and voice note are both sent for every successful voice query.
         await _send_answer(message, reply, audio_lang, as_voice=True, reply_markup=markup)
-        await _send_animated_feedback(message, "success")
     except Exception as exc:  # noqa: BLE001
         print(f"[voice] handler failed: {exc}")
         await _send_animated_feedback(message, "error")
