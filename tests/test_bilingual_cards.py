@@ -18,14 +18,39 @@ class BilingualCardTests(unittest.TestCase):
         self.assertEqual(nlp.detect_lang("How many beds are vacant?"), "en")
 
     def test_fallback_translation_languages_are_only_en_and_ta(self):
-        self.assertEqual(set(i18n.T), {"en", "ta"})
-        self.assertEqual(set(i18n.LANG_NAMES), {"en", "ta"})
+        self.assertEqual(set(i18n.T), {"en", "ta", "hi"})
+        self.assertEqual(set(i18n.LANG_NAMES), {"en", "ta", "hi"})
 
     def test_voice_normalization_excludes_hindi_urdu(self):
         self.assertEqual(voice._normalise_lang("Tamil"), "ta")
         self.assertEqual(voice._normalise_lang("English"), "en")
-        self.assertEqual(voice._normalise_lang("Hindi"), "en")
+        self.assertEqual(voice._normalise_lang("Hindi"), "hi")
         self.assertEqual(voice._normalise_lang("Urdu"), "en")
+
+    def test_language_detection_supports_tamil_hindi_and_english(self):
+        self.assertEqual(nlp.detect_lang("எத்தனை படுக்கைகள் காலி?"), "ta")
+        self.assertEqual(nlp.detect_lang("कितने बिस्तर खाली हैं?"), "hi")
+        self.assertEqual(nlp.detect_lang("How many beds are vacant?"), "en")
+        self.assertEqual(nlp.detect_lang("kitne bed khali hain"), "hi")
+
+    def test_animated_bed_dashboard_is_png_from_dummy_beds(self):
+        from PIL import Image
+        import cards
+        sample_beds = [
+            {"label": "R101-B1", "room": "R101", "rent": 6000, "status": "occupied", "tenant": "Test 1"},
+            {"label": "R101-B2", "room": "R101", "rent": 6000, "status": "vacant", "tenant": None},
+            {"label": "R102-B1", "room": "R102", "rent": 6000, "status": "occupied", "tenant": "Test 2"},
+        ]
+        with patch("db.list_beds", return_value=sample_beds):
+            path = cards.render_bed_dashboard("ta")
+        try:
+            with Image.open(path) as dashboard:
+                self.assertEqual(dashboard.format, "PNG")
+                self.assertGreater(dashboard.width, 1000)
+                self.assertGreater(dashboard.height, 300)
+        finally:
+            if os.path.exists(path):
+                os.remove(path)
 
     def test_animated_feedback_gif_has_multiple_frames(self):
         from PIL import Image

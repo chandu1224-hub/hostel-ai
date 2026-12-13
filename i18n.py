@@ -5,7 +5,7 @@ Anything else falls back to English - the LLM path replies in the user's
 language automatically, so this table only matters for offline/free mode.
 """
 
-LANG_NAMES = {"en": "English", "ta": "Tamil"}
+LANG_NAMES = {"en": "English", "ta": "Tamil", "hi": "Hindi"}
 T = {
     "en": {
         "stats": (
@@ -64,6 +64,28 @@ T = {
             "படுக்கைகள், வாடகையாளர்கள், வாடகை, காலி தேதி பற்றி கேளுங்கள்.\n"
             "உதா: “எத்தனை படுக்கைகள் காலி?”"
         ),
+    },
+
+    "hi": {
+        "stats": "🏠 कुल बिस्तर: {total} · खाली: {vacant} · भरे हुए: {occupied}\n👥 सक्रिय निवासी: {tenants}\n💰 बकाया किराया: {due}\n🚪 अगले 30 दिनों में खाली होने वाले: {soon}",
+        "vacant": "🟢 खाली बिस्तर ({n}):\n{lines}",
+        "occupied": "🔴 भरे हुए बिस्तर ({n}):\n{lines}",
+        "tenants": "👥 सक्रिय निवासी ({n}):\n{lines}",
+        "rent": "💰 बकाया किराया ({n}):\n{lines}",
+        "vacating": "🚪 जल्द खाली करने वाले ({n}):\n{lines}",
+        "none": "✅ अभी दिखाने के लिए कुछ नहीं है।",
+        "done": "✅ पूरा हुआ: {detail}",
+        "cancelled": "ठीक है, रद्द किया गया।",
+        "failed": "⚠️ नहीं हो सका: {error}",
+        "photo_fail": "📸 तस्वीर पढ़ नहीं सका। कृपया साफ तस्वीर भेजें।",
+        "photo_empty": "📸 तस्वीर पढ़ी, लेकिन निवासी विवरण नहीं मिले।",
+        "confirm_import": "📸 {n} रिकॉर्ड पढ़े: {names}. जोड़ दूँ?",
+        "confirm_import_sheet": "📄 {n} पंक्तियाँ पढ़ीं: {names}. जोड़ दूँ?",
+        "sheet_fail": "📄 फ़ाइल पढ़ नहीं सका। .xlsx या .csv भेजें।",
+        "sheet_empty": "📄 फ़ाइल में निवासी पंक्तियाँ नहीं मिलीं।",
+        "sheet_type": "📄 कृपया निवासी सूची Excel (.xlsx) या CSV में भेजें।",
+        "done_many": "✅ {n} रिकॉर्ड सेव हुए — {names}",
+        "fallback": "मैं बिस्तर, निवासी, किराया और खाली होने की तारीखें संभाल सकता हूँ।\nपूछें: “कितने बिस्तर खाली हैं?”",
     },
 
 }
