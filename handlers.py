@@ -64,7 +64,6 @@ WELCOME = (
     "*Try asking:*\n"
     "• How many beds are vacant?\n"
     "• எத்தனை படுக்கைகள் காலி?\n"
-    ""
     "• Who hasn’t paid rent?\n"
     "• Who is vacating this month?\n\n"
     "*Quick commands:*\n"
