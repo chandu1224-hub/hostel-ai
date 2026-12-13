@@ -62,13 +62,13 @@ def _transcribe_groq(path: str) -> tuple[str, str]:
             response = httpx.post(
                 url,
                 headers=headers,
-                data={"model": model, "response_format": "verbose_json", "language": config.VOICE_LANG},
+                data={"model": model, "response_format": "verbose_json"},
                 files={"file": (os.path.basename(path), audio, mime)},
                 timeout=180,
             )
         if response.status_code == 200:
             data = response.json()
-            return (data.get("text") or "").strip(), _normalise_lang(data.get("language"))
+            return (data.get("text") or "").strip(), _normalise_lang(data.get("language") or config.VOICE_LANG)
 
         last_error = f"{model}: {response.status_code} {response.text[:300]}"
         print(f"[stt] {last_error}")
@@ -86,9 +86,9 @@ def _transcribe_local(path: str) -> tuple[str, str]:
         ) from exc
 
     model = WhisperModel(config.WHISPER_MODEL, device="cpu", compute_type="int8")
-    segments, info = model.transcribe(path, language=config.VOICE_LANG, vad_filter=True)
+    segments, info = model.transcribe(path, vad_filter=True)
     text = " ".join(segment.text.strip() for segment in segments).strip()
-    return text, _normalise_lang(info.language)
+    return text, _normalise_lang(info.language or config.VOICE_LANG)
 
 
 # --------------------------------------------------------------------------
