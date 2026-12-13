@@ -757,19 +757,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return await update.message.reply_text(f"⚠️ Something went wrong: {exc}")
     pending_item = PENDING.get(update.effective_chat.id)
     markup = _confirm_markup(pending_item["token"]) if pending_item and pending_item.get("token") else None
-    # Local Pillow response cards are a presentation enhancement; plain text remains the fallback.
-    card_path = None
-    try:
-        import cards
-        card_path = cards.render_card(reply)
-        with open(card_path, "rb") as photo:
-            await update.message.reply_photo(photo=photo, caption=reply, reply_markup=markup)
-    except Exception as exc:  # noqa: BLE001 - card failures must not block the bot reply
-        print(f"[cards] render/send failed; falling back to text: {exc}")
-        await update.message.reply_text(reply, reply_markup=markup)
-    finally:
-        if card_path and os.path.exists(card_path):
-            os.remove(card_path)
+    # Keep the answer readable as text; send exactly one AI-generated image separately.
+    await update.message.reply_text(reply, reply_markup=markup)
     await _send_ai_visual(update.message, reply, text)
 
 
@@ -870,35 +859,8 @@ async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         pending_item = PENDING.get(message.chat_id)
         markup = _confirm_markup(pending_item["token"]) if pending_item and pending_item.get("token") else None
 
-        # Bed-related voice questions attach a current dashboard PNG.
-        bed_intent = nlp.detect_intent(transcript)
-        bed_terms = (
-            "bed", "beds", "vacant", "occupancy", "occupied", "room",
-            "படுக்க", "காலி", "நிரம்ப", "kitne", "khali", "bistar",
-            "बिस्तर", "खाली", "भरे", "कमरा",
-        )
-        dashboard_requested = bed_intent in (
-            "stats", "vacant_list", "occupied_list", "tenants"
-        ) or any(term in transcript.lower() for term in bed_terms)
-        if dashboard_requested:
-            report_path = None
-            try:
-                import cards
-                report_path = await asyncio.to_thread(cards.render_bed_dashboard, audio_lang)
-                caption = (
-                    "படுக்கை நிலவரம் · தற்போதைய விவரங்கள்"
-                    if audio_lang == "ta"
-                    else ("बिस्तर स्थिति · वर्तमान विवरण" if audio_lang == "hi"
-                          else "Bed occupancy · Current bed-by-bed details")
-                )
-                with open(report_path, "rb") as image:
-                    await message.reply_photo(photo=image, caption=caption)
-            except Exception as exc:  # noqa: BLE001 - visual is optional
-                print(f"[bed-dashboard] render/send failed: {exc}")
-            finally:
-                if report_path and os.path.exists(report_path):
-                    os.remove(report_path)
-
+        # Avoid the old locally-rendered dashboard card here: it could show
+        # missing Tamil glyphs and duplicated the requested AI visual.
         # Text and voice note are both sent for every successful voice query.
         await _send_answer(message, reply, audio_lang, as_voice=True, reply_markup=markup)
         await _send_ai_visual(message, reply, transcript)
