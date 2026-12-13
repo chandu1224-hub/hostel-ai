@@ -33,9 +33,9 @@ PENDING_TTL = 600  # seconds
 
 YES_WORDS = {
     "yes", "yeah", "yep", "yup", "ok", "okay", "sure", "confirm", "confirmed",
-    "correct", "haan", "han", "ha", "theek", "thik", "karo", "kardo", "proceed",
+    "correct", "proceed",
 }
-NO_WORDS = {"no", "nope", "cancel", "stop", "never", "nahi", "mat"}
+NO_WORDS = {"no", "nope", "cancel", "stop", "never"}
 
 
 def _is_yes(text: str) -> bool:
@@ -44,7 +44,7 @@ def _is_yes(text: str) -> bool:
         return True
     return any(
         word in low
-        for word in ["do it", "go ahead", "சரி", "ஆம்", "ஆமாம்", "செய்", "போடு", "हाँ", "हां", "ठीक", "कर दो", "जी हाँ"]
+        for word in ["do it", "go ahead", "சரி", "ஆம்", "ஆமாம்", "செய்", "போடு"]
     )
 
 
@@ -54,17 +54,17 @@ def _is_no(text: str) -> bool:
         return True
     return any(
         word in low
-        for word in ["don't", "வேண்டாம்", "இல்லை", "नहीं", "मत करो", "रद्द"]
+        for word in ["don't", "வேண்டாம்", "இல்லை"]
     )
 
 WELCOME = (
     "👋 Welcome to *PG Manager AI*!\n\n"
     "I track your beds, tenants, rent and vacating dates — by text or voice, "
-    "in English, தமிழ் or हिंदी.\n\n"
+    "in English or தமிழ்.\n\n"
     "*Try asking:*\n"
     "• How many beds are vacant?\n"
     "• எத்தனை படுக்கைகள் காலி?\n"
-    "• कितने बेड खाली हैं?\n"
+    ""
     "• Who hasn’t paid rent?\n"
     "• Who is vacating this month?\n\n"
     "*Quick commands:*\n"
