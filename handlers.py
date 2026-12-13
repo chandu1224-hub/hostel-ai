@@ -770,6 +770,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     finally:
         if card_path and os.path.exists(card_path):
             os.remove(card_path)
+    await _send_ai_visual(update.message, reply, text)
 
 
 async def _send_ai_visual(message, answer: str, user_text: str = "") -> None:

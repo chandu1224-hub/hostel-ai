@@ -8,11 +8,11 @@ MODEL = "@cf/black-forest-labs/flux-1-schnell"
 
 def _safe_prompt(answer: str, user_text: str = "") -> str:
     source = (answer or user_text or "A helpful assistant response").strip()
-    source = re.sub(r"(?i)\\b[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}\\b", "[private email]", source)
-    source = re.sub(r"(?<!\\d)(?:\\+?\\d[\\d\\s().-]{7,}\\d)(?!\\d)", "[private phone]", source)
-    source = re.sub(r"\\b₹\\s*[\\d,]+(?:\\.\\d+)?", "a rupee amount", source)
-    source = re.sub(r"\\b\\d{4,}\\b", "[number]", source)
-    source = re.sub(r"\\s+", " ", source)[:900]
+    source = re.sub(r"(?i)\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b", "[private email]", source)
+    source = re.sub(r"(?<!\d)(?:\+?\d[\d\s().-]{7,}\d)(?!\d)", "[private phone]", source)
+    source = re.sub(r"\b₹\s*[\d,]+(?:\.\d+)?", "a rupee amount", source)
+    source = re.sub(r"\b\d{4,}\b", "[number]", source)
+    source = re.sub(r"\s+", " ", source)[:900]
     return ("Create a polished, friendly editorial illustration communicating the key idea. Modern colorful flat 3D/vector hybrid, clear composition, no words, letters, numbers, logos, or identifiable people. Concept: " + source)
 
 async def generate(answer: str, user_text: str = "") -> bytes | None:
