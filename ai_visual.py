@@ -14,11 +14,11 @@ MODEL = "@cf/black-forest-labs/flux-1-schnell"
 def _safe_prompt(answer: str, user_text: str = "") -> str:
     """Build a concise visual brief, keeping personal data out of image prompts."""
     source = (answer or user_text or "A helpful assistant response").strip()
-    source = re.sub(r"(?i)\\b[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}\\b", "[private email]", source)
-    source = re.sub(r"(?<!\\d)(?:\\+?\\d[\\d\\s().-]{7,}\\d)(?!\\d)", "[private phone]", source)
-    source = re.sub(r"₹\\s*[\\d,]+(?:\\.\\d+)?", "a rupee amount", source)
-    source = re.sub(r"\\b\\d{4,}\\b", "[number]", source)
-    source = re.sub(r"\\s+", " ", source)[:650]
+    source = re.sub(r"(?i)\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b", "[private email]", source)
+    source = re.sub(r"(?<!\d)(?:\+?\d[\d\s().-]{7,}\d)(?!\d)", "[private phone]", source)
+    source = re.sub(r"₹\s*[\d,]+(?:\.\d+)?", "a rupee amount", source)
+    source = re.sub(r"\b\d{4,}\b", "[number]", source)
+    source = re.sub(r"\s+", " ", source)[:650]
     return (
         "Create one high-quality 16:9 editorial infographic-style illustration for a "
         "hostel/PG owner. Use a clean modern dashboard-inspired visual, clear visual "
@@ -77,16 +77,12 @@ async def generate(answer: str, user_text: str = "") -> bytes | None:
                 "Cloudflare returned JSON without image data: "
                 + str(payload)[:500]
             )
-        try:
-            image_bytes = base64.b64decode(image_data)
-        except Exception:
-            logger.exception("Could not decode Cloudflare's base64 image response")
-            raise
+        image_bytes = base64.b64decode(image_data)
     else:
         image_bytes = response.content
 
     if not image_bytes:
         raise ValueError("Cloudflare returned an empty image")
-    if not image_bytes.startswith(b"\\x89PNG") and not image_bytes.startswith(b"\\xff\\xd8"):
+    if not image_bytes.startswith(b"\x89PNG") and not image_bytes.startswith(b"\xff\xd8"):
         logger.warning("Cloudflare image response has unexpected content type: %s", content_type)
     return image_bytes
