@@ -12,7 +12,7 @@ import i18n
 SCRIPTS = {"ta": "\u0B80-\u0BFF"}
 
 # Romanised hints (people often type Tamil/Hindi in English letters).
-ROMAN_HINTS = {"ta": ["evlo", "ethana", "etthana", "enga", "irukku", "iruku", "kaali", "vaadagai", "vadagai", "yaaru", "podu", "padukkai"]}
+ROMAN_HINTS = {\n    "ta": ["evlo", "ethana", "etthana", "enga", "irukku", "iruku", "kaali", "vaadagai", "vadagai", "yaaru", "podu", "padukkai"],\n    "hi": ["kitne", "kitna", "khali", "khaali", "bistar", "kiraya", "kaun", "batao", "hai", "hain", "mera", "mere"],\n}
 
 
 def detect_lang(text: str) -> str:
@@ -43,11 +43,11 @@ RENT_WORDS = ["rent", "due", "unpaid", "not paid", "pending", "வாடகை",
 VACATING_WORDS = ["vacat", "leav", "move out", "move-out", "வெளியேற", "காலி செய்"]
 VACANT_WORDS = ["vacant", "available", "free", "காலி", "kaali"]
 OCCUPIED_WORDS = ["occupied", "full", "நிரம்ப", "occupy"]
-LIST_WORDS = ["which", "list", "show", "names", "number", "காட்டு", "எவை", "எந்த", "பட்டியல்"]
+LIST_WORDS = ["which", "list", "show", "names", "number", "காட்டு", "எவை", "எந்த", "பட்டியல்", "kitne", "kaun", "dikhao", "batao"]
 STATS_WORDS = [
     "how many bed", "how many beds", "total bed", "total beds", "occupancy",
     "summary", "overview", "stats", "position", "status of the pg",
-    "எத்தனை படுக்கை", "மொத்த",
+    "எத்தனை படுக்கை", "மொத்த", "kitne bed", "kitni bed", "bed kitne", "kul bed", "beds ka status",
 ]
 
 
