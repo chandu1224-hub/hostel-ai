@@ -98,6 +98,58 @@ def render_card(text: str, category: str | None = None) -> str:
     return path
 
 
+def render_bed_report(lang: str = "en") -> str:
+    """Render a detailed animated bed report; vacant tiles pulse gently."""
+    import db
+
+    beds = db.list_beds("all")
+    total = len(beds)
+    occupied = sum(1 for bed in beds if bed.get("status") == "occupied")
+    vacant = sum(1 for bed in beds if bed.get("status") == "vacant")
+    percent = round((occupied / total) * 100) if total else 0
+    tamil = lang == "ta"
+    title = "படுக்கை நிலவரம்" if tamil else "Bed Occupancy Overview"
+    occupied_label = "நிரம்பியது" if tamil else "Occupied"
+    vacant_label = "காலி" if tamil else "Vacant"
+    total_label = "மொத்த படுக்கைகள்" if tamil else "Total beds"
+    occupancy_label = "நிரப்பம்" if tamil else "Occupancy"
+
+    cols, tile_w, tile_h, gap, margin = 5, 208, 108, 12, 28
+    rows = max(1, math.ceil(total / cols))
+    width = margin * 2 + cols * tile_w + (cols - 1) * gap
+    header_h = 220
+    height = header_h + margin + rows * tile_h + (rows - 1) * gap + margin
+    font_title, font_metric, font_bed, font_detail = _font(34), _font(28), _font(25), _font(19)
+    frames = []
+    for frame_index in range(4):
+        image = Image.new("RGB", (width, height), (245, 248, 252))
+        draw = ImageDraw.Draw(image)
+        draw.rounded_rectangle((14, 14, width-14, header_h-12), radius=28, fill=(22, 39, 78))
+        draw.text((margin+8, 34), title, font=font_title, fill="white")
+        summary = f"{total_label}: {total}     {occupied_label}: {occupied}     {vacant_label}: {vacant}"
+        draw.text((margin+8, 92), summary, font=font_metric, fill=(240, 245, 255))
+        draw.text((margin+8, 148), f"{occupancy_label}: {percent}%", font=font_metric, fill=(115, 240, 190))
+        for index, bed in enumerate(beds):
+            col, row = index % cols, index // cols
+            x, y = margin + col * (tile_w + gap), header_h + margin + row * (tile_h + gap)
+            is_vacant = bed.get("status") == "vacant"
+            if is_vacant:
+                pulse = (frame_index % 4) * 18
+                fill, outline = (255, min(250, 232 + pulse), min(220, 176 + pulse)), (225, 145, 30)
+            else:
+                fill, outline = (222, 248, 235), (35, 160, 105)
+            draw.rounded_rectangle((x, y, x+tile_w, y+tile_h), radius=18, fill=fill, outline=outline, width=3)
+            draw.text((x+12, y+10), str(bed.get("label") or "—"), font=font_bed, fill=(25, 40, 65))
+            draw.text((x+12, y+44), vacant_label if is_vacant else occupied_label, font=font_detail, fill=outline)
+            detail = str(bed.get("tenant") or bed.get("room") or ("—" if not is_vacant else ""))
+            if detail:
+                draw.text((x+12, y+72), detail[:20], font=font_detail, fill=(60, 70, 85))
+        frames.append(image)
+    path = os.path.join(tempfile.gettempdir(), f"pg_bed_report_{os.getpid()}_{abs(hash((total, occupied, vacant, lang))) % 1000000}.gif")
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=350, loop=0, disposal=2)
+    return path
+
+
 def render_sticker(kind: str = "success") -> str:
     """Create an original small animated GIF for success/wait/error states."""
     colors = {"success": (44, 170, 105), "wait": (55, 125, 205), "error": (205, 70, 70)}
