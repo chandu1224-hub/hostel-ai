@@ -9,7 +9,7 @@ import db
 import i18n
 
 # Unicode script ranges for the languages we care about.
-SCRIPTS = {"ta": "\\u0B80-\\u0BFF"}
+SCRIPTS = {"ta": "\u0B80-\u0BFF"}
 
 # Romanised hints (people often type Tamil/Hindi in English letters).
 ROMAN_HINTS = {"ta": ["evlo", "ethana", "etthana", "enga", "irukku", "iruku", "kaali", "vaadagai", "vadagai", "yaaru", "podu", "padukkai"]}
