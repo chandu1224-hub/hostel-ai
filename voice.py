@@ -9,17 +9,11 @@ import httpx
 
 import config
 
-TTS_LANGS = {"en", "ta", "hi", "te", "kn", "ml", "bn", "mr", "gu"}
+TTS_LANGS = {"en", "ta"}
 
 _NAME_TO_CODE = {
     "english": "en",
     "tamil": "ta",
-    "telugu": "te",
-    "kannada": "kn",
-    "malayalam": "ml",
-    "bengali": "bn",
-    "marathi": "mr",
-    "gujarati": "gu",
 }
 
 
