@@ -5,7 +5,7 @@ Anything else falls back to English - the LLM path replies in the user's
 language automatically, so this table only matters for offline/free mode.
 """
 
-LANG_NAMES = {"en": "English", "ta": "Tamil"}
+LANG_NAMES = {"en": "English", "ta": "Tamil", "hi": "Hindi"}
 T = {
     "en": {
         "stats": (
