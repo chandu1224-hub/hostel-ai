@@ -1,6 +1,7 @@
 """Bilingual configuration and local card smoke tests (no network or live DB)."""
 import os
 import unittest
+from unittest.mock import patch
 
 import config
 import i18n
@@ -38,6 +39,26 @@ class BilingualCardTests(unittest.TestCase):
             finally:
                 if os.path.exists(path):
                     os.remove(path)
+
+    def test_animated_bed_report_shows_bed_statuses(self):
+        from PIL import Image
+        import cards
+        sample_beds = [
+            {"label": "R101-B1", "room": "R101", "rent": 6000, "status": "occupied", "tenant": "Test 1"},
+            {"label": "R101-B2", "room": "R101", "rent": 6000, "status": "vacant", "tenant": None},
+            {"label": "R102-B1", "room": "R102", "rent": 6000, "status": "occupied", "tenant": "Test 2"},
+        ]
+        with patch("db.list_beds", return_value=sample_beds):
+            path = cards.render_bed_report("ta")
+        try:
+            with Image.open(path) as animation:
+                self.assertEqual(animation.format, "GIF")
+                self.assertGreater(animation.n_frames, 1)
+                self.assertGreater(animation.width, 900)
+                self.assertGreater(animation.height, 300)
+        finally:
+            if os.path.exists(path):
+                os.remove(path)
 
     def test_response_card_render_and_category_classification(self):
         import cards
