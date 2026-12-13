@@ -2,6 +2,7 @@
 import asyncio
 import html
 import json
+import logging
 import os
 import re
 import secrets
@@ -24,10 +25,23 @@ import vision
 import voice
 import ai_visual
 
+logger = logging.getLogger(__name__)
+
 HISTORY: dict[int, list[dict]] = {}
 MAX_HISTORY = 12
 LAST_LANG: dict[int, str] = {}
 VISUAL_PROMPTS: dict[str, tuple[str, str]] = {}
+
+# Keeps strong references to in-flight "send a companion image" tasks so they
+# aren't garbage-collected mid-flight, and so they never block the handler
+# that spawned them (text/voice replies are already sent by that point).
+_VISUAL_TASKS: set[asyncio.Task] = set()
+
+
+def _spawn_visual_task(coro) -> None:
+    task = asyncio.create_task(coro)
+    _VISUAL_TASKS.add(task)
+    task.add_done_callback(_VISUAL_TASKS.discard)
 
 # Data-changing actions waiting for a yes/no confirmation.
 PENDING: dict[int, dict] = {}
@@ -758,15 +772,25 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     pending_item = PENDING.get(update.effective_chat.id)
     markup = _confirm_markup(pending_item["token"]) if pending_item and pending_item.get("token") else None
     # Keep the answer readable as text; send exactly one AI-generated image separately.
+    # Spawned as a background task so a slow or failing Cloudflare call never
+    # delays the next incoming message (text/voice have already been sent).
     await update.message.reply_text(reply, reply_markup=markup)
-    await _send_ai_visual(update.message, reply, text)
+    _spawn_visual_task(_send_ai_visual(update.message, reply, text))
 
 
 async def _send_ai_visual(message, answer: str, user_text: str = "") -> None:
+    """Generate and send the one companion image for this answer.
+
+    `ai_visual.generate` never raises (it logs the exact failure reason
+    itself); the try/except here only guards the Telegram upload step, so a
+    failed or slow image never affects the text/voice reply that already
+    went out, and the user is never told an image was sent unless Telegram
+    actually accepted it.
+    """
+    image_bytes = await ai_visual.generate(answer, user_text)
+    if not image_bytes:
+        return
     try:
-        image_bytes = await ai_visual.generate(answer, user_text)
-        if not image_bytes:
-            return
         token = secrets.token_hex(4)
         VISUAL_PROMPTS[token] = (answer[:900], user_text[:900])
         if len(VISUAL_PROMPTS) > 500:
@@ -775,9 +799,11 @@ async def _send_ai_visual(message, answer: str, user_text: str = "") -> None:
             InlineKeyboardButton("🔄 Regenerate", callback_data=f"visual:again:{token}"),
             InlineKeyboardButton("💡 Explore idea", callback_data=f"visual:idea:{token}"),
         ]])
-        await message.reply_photo(photo=image_bytes, reply_markup=markup)
-    except Exception as exc:
-        print(f"[ai-visual] generation/send failed: {exc}")
+        filename = ai_visual.suggested_filename(image_bytes)
+        await message.reply_photo(photo=image_bytes, filename=filename, reply_markup=markup)
+        logger.info("AI visual sent to Telegram (%s, %d bytes)", filename, len(image_bytes))
+    except Exception:
+        logger.exception("Telegram rejected the AI-generated image")
 
 async def on_visual_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not _auth(update):
@@ -795,7 +821,7 @@ async def on_visual_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if action == "idea":
         await query.message.reply_text("This illustration accompanies the previous answer. Ask a follow-up in chat to explore the topic further.")
         return
-    await _send_ai_visual(query.message, answer, user_text + " (fresh visual variation)")
+    _spawn_visual_task(_send_ai_visual(query.message, answer, user_text + " (fresh visual variation)"))
 
 async def _send_animated_feedback(message, kind: str) -> None:
     """Send a small original animated GIF as Telegram animation feedback."""
@@ -863,7 +889,7 @@ async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         # missing Tamil glyphs and duplicated the requested AI visual.
         # Text and voice note are both sent for every successful voice query.
         await _send_answer(message, reply, audio_lang, as_voice=True, reply_markup=markup)
-        await _send_ai_visual(message, reply, transcript)
+        _spawn_visual_task(_send_ai_visual(message, reply, transcript))
     except Exception as exc:  # noqa: BLE001
         print(f"[voice] handler failed: {exc}")
         await _send_animated_feedback(message, "error")
