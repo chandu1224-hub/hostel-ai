@@ -9,7 +9,7 @@ import httpx
 
 import config
 
-TTS_LANGS = {"en", "ta"}
+TTS_LANGS = {"en", "ta", "hi"}
 
 _NAME_TO_CODE = {
     "english": "en",
