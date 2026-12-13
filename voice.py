@@ -14,6 +14,7 @@ TTS_LANGS = {"en", "ta", "hi"}
 _NAME_TO_CODE = {
     "english": "en",
     "tamil": "ta",
+    "hindi": "hi",
 }
 
 
