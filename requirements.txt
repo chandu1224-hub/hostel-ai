@@ -11,3 +11,5 @@ openpyxl>=3.1
 # GROQ_API_KEY is set). Python 3.14 may not have wheels yet.
 # faster-whisper>=1.0
 
+
+Pillow>=10.4
