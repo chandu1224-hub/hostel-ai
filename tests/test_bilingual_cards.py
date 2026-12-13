@@ -26,6 +26,19 @@ class BilingualCardTests(unittest.TestCase):
         self.assertEqual(voice._normalise_lang("Hindi"), "en")
         self.assertEqual(voice._normalise_lang("Urdu"), "en")
 
+    def test_animated_feedback_gif_has_multiple_frames(self):
+        from PIL import Image
+        import cards
+        for kind in ("success", "wait", "error"):
+            path = cards.render_sticker(kind)
+            try:
+                with Image.open(path) as animation:
+                    self.assertEqual(animation.format, "GIF")
+                    self.assertGreater(animation.n_frames, 1)
+            finally:
+                if os.path.exists(path):
+                    os.remove(path)
+
     def test_response_card_render_and_category_classification(self):
         import cards
         self.assertEqual(cards.classify("Vacant beds: 2"), "vacant")
