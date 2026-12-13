@@ -407,6 +407,15 @@ async def _process(update: Update, text: str, lang_hint: str | None = None) -> t
     if not reply:
         reply, lang = nlp.answer(text)
 
+    # For supported PG data intents, use the local bilingual templates if the
+    # model unexpectedly answers in a different language than the owner used.
+    reply_lang = nlp.detect_lang(reply)
+    intent = nlp.detect_intent(text)
+    if lang in ("ta", "hi") and reply_lang != lang and intent in (
+        "stats", "vacant_list", "occupied_list", "tenants", "rent", "vacating"
+    ):
+        reply, lang = nlp.answer(text)
+
     HISTORY[chat_id] = (history + [
         {"role": "user", "text": text},
         {"role": "assistant", "text": reply},
@@ -823,22 +832,30 @@ async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         pending_item = PENDING.get(message.chat_id)
         markup = _confirm_markup(pending_item["token"]) if pending_item and pending_item.get("token") else None
 
-        # Bed/occupancy questions get a detailed, live animated visual report.
+        # Bed-related voice questions attach a current dashboard PNG.
         bed_intent = nlp.detect_intent(transcript)
-        if bed_intent in ("stats", "vacant_list", "occupied_list", "tenants"):
+        bed_terms = (
+            "bed", "beds", "vacant", "occupancy", "occupied", "room",
+            "படுக்க", "காலி", "நிரம்ப", "kitne", "khali", "bistar",
+        )
+        dashboard_requested = bed_intent in (
+            "stats", "vacant_list", "occupied_list", "tenants"
+        ) or any(term in transcript.lower() for term in bed_terms)
+        if dashboard_requested:
             report_path = None
             try:
                 import cards
-                report_path = await asyncio.to_thread(cards.render_bed_report, audio_lang)
+                report_path = await asyncio.to_thread(cards.render_bed_dashboard, audio_lang)
                 caption = (
                     "படுக்கை நிலவரம் · தற்போதைய விவரங்கள்"
                     if audio_lang == "ta"
-                    else "Bed occupancy · Current bed-by-bed details"
+                    else ("बिस्तर स्थिति · वर्तमान विवरण" if audio_lang == "hi"
+                          else "Bed occupancy · Current bed-by-bed details")
                 )
-                with open(report_path, "rb") as animation:
-                    await message.reply_animation(animation=animation, caption=caption)
+                with open(report_path, "rb") as image:
+                    await message.reply_photo(photo=image, caption=caption)
             except Exception as exc:  # noqa: BLE001 - visual is optional
-                print(f"[bed-report] render/send failed: {exc}")
+                print(f"[bed-dashboard] render/send failed: {exc}")
             finally:
                 if report_path and os.path.exists(report_path):
                     os.remove(report_path)
