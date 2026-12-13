@@ -759,6 +759,21 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             os.remove(card_path)
 
 
+async def _send_animated_feedback(message, kind: str) -> None:
+    """Send a small original animated GIF as Telegram animation feedback."""
+    path = None
+    try:
+        import cards
+        path = await asyncio.to_thread(cards.render_sticker, kind)
+        with open(path, "rb") as animation:
+            await message.reply_animation(animation=animation)
+    except Exception as exc:  # noqa: BLE001 - animation is optional feedback
+        print(f"[sticker] send failed ({kind}): {exc}")
+    finally:
+        if path and os.path.exists(path):
+            os.remove(path)
+
+
 async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not _auth(update):
         return await _deny(update)
@@ -767,6 +782,9 @@ async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     media = message.voice or message.audio
     if not media:
         return
+
+    # Give an immediate animated acknowledgement for every voice/audio prompt.
+    await _send_animated_feedback(message, "wait")
 
     path = os.path.join(
         tempfile.gettempdir(),
@@ -780,21 +798,26 @@ async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             transcript, lang = await asyncio.to_thread(voice.transcribe, path)
         except Exception as exc:  # noqa: BLE001
             print(f"[stt] failed: {exc}")
+            await _send_animated_feedback(message, "error")
             return await message.reply_text(
                 "⚠️ I couldn’t understand that audio — please try again, "
                 "or type your question."
             )
 
         if not transcript:
+            await _send_animated_feedback(message, "error")
             return await message.reply_text("🎤 I didn’t catch any words — please try again.")
 
         if await _handle_pending(update, transcript, as_voice=True):
+            await _send_animated_feedback(message, "success")
             return
 
         # "Give it as text / table / PDF" overrides the voice reply.
         fmt = report.detect_output(transcript)
         if fmt:
-            return await _reply_in_format(message, transcript, lang, fmt)
+            await _reply_in_format(message, transcript, lang, fmt)
+            await _send_animated_feedback(message, "success")
+            return
 
         reply, lang = await _process(update, transcript, lang)
 
@@ -803,6 +826,11 @@ async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         pending_item = PENDING.get(message.chat_id)
         markup = _confirm_markup(pending_item["token"]) if pending_item and pending_item.get("token") else None
         await _send_answer(message, reply, audio_lang, as_voice=True, reply_markup=markup)
+        await _send_animated_feedback(message, "success")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[voice] handler failed: {exc}")
+        await _send_animated_feedback(message, "error")
+        raise
     finally:
         if os.path.exists(path):
             os.remove(path)
