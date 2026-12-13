@@ -4,12 +4,13 @@ import html
 import json
 import os
 import re
+import secrets
 import tempfile
 import time
 from datetime import datetime
 
-from telegram import Update
-from telegram.ext import CommandHandler, ContextTypes, MessageHandler, filters
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.ext import CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
 import config
 import db
@@ -17,6 +18,7 @@ import i18n
 import llm
 import nlp
 import report
+import sheet
 import tools
 import vision
 import voice
@@ -74,9 +76,12 @@ WELCOME = (
     "/add – add a tenant\n"
     "/paid – record a payment\n"
     "/vacate – free a bed\n"
+    "/delete – remove one or more tenants\n"
+    "/clearvacated – clear old records\n"
     "/backup – download all data as JSON\n\n"
     "🎤 Just send a voice note — I’ll answer in the same language.\n"
-    "📸 Send a photo of your register page — I’ll read it and update the sheet."
+    "📸 Send a photo of your register page — I’ll read it and update the sheet.\n"
+    "📄 Drag and drop an Excel (.xlsx) or CSV tenant list — I’ll add them all."
 )
 
 ADD_USAGE = (
@@ -92,12 +97,47 @@ ADD_USAGE = (
 
 def _auth(update: Update) -> bool:
     if not config.OWNER_CHAT_ID:
-        return True
-    return str(update.effective_chat.id) == str(config.OWNER_CHAT_ID)
+        return False
+    chat = update.effective_chat
+    if not chat or str(chat.id) != str(config.OWNER_CHAT_ID):
+        return False
+    user = update.effective_user
+    if user and getattr(chat, "type", "private") == "private" and str(user.id) != str(config.OWNER_CHAT_ID):
+        return False
+    return True
 
 
 async def _deny(update: Update) -> None:
-    await update.effective_message.reply_text("🔒 This bot is private.")
+    if update.callback_query:
+        await update.callback_query.answer("🔒 This bot is private.", show_alert=True)
+    elif update.effective_message:
+        await update.effective_message.reply_text("🔒 This bot is private.")
+
+
+def _confirm_markup(token: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("✅ Yes", callback_data=f"confirm:{token}"),
+            InlineKeyboardButton("❌ No", callback_data=f"cancel:{token}"),
+        ]
+    ])
+
+
+async def _ask_confirm(
+    update: Update, actions: list[dict], prompt: str, lang: str = "en", count: int | None = None
+) -> None:
+    chat_id = update.effective_chat.id
+    token = secrets.token_hex(4)
+    PENDING[chat_id] = {
+        "actions": actions,
+        "lang": lang,
+        "ts": time.time(),
+        "token": token,
+        "count": count,
+    }
+    await update.effective_message.reply_text(
+        prompt, parse_mode="Markdown", reply_markup=_confirm_markup(token)
+    )
 
 
 # --------------------------------------------------------------------------
@@ -205,26 +245,29 @@ async def cmd_add(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     while len(parts) < 7:
         parts.append("")
 
+    try:
+        rent_val = float(parts[4]) if parts[4] else None
+    except ValueError:
+        return await update.message.reply_text("Rent amount must be a number.")
+
     data = {
         "name": parts[0],
         "phone": parts[1] or None,
         "workplace": parts[2] or None,
         "bed": parts[3] or None,
-        "rent_amount": float(parts[4]) if parts[4] else None,
+        "rent_amount": rent_val,
         "advance_status": parts[5].lower() or None,
         "join_date": parts[6] or None,
     }
-    try:
-        tenant_id = db.add_tenant(data)
-    except Exception as exc:  # noqa: BLE001
-        return await update.message.reply_text(f"⚠️ {exc}")
+    if not data["name"]:
+        return await update.message.reply_text(ADD_USAGE, parse_mode="Markdown")
 
-    tenant = db.tenant_by_id(tenant_id)
-    await update.message.reply_text(
-        f"✅ Added *{tenant['name']}*"
-        + (f" to bed *{tenant['bed']}*" if tenant["bed"] else "")
-        + (f" — rent ₹{int(tenant['rent_amount']):,}" if tenant["rent_amount"] else ""),
-        parse_mode="Markdown",
+    action = {"name": "add_tenant", "args": data}
+    await _ask_confirm(
+        update,
+        [action],
+        f"Confirm add: *{tools.describe_action(action)}*?",
+        LAST_LANG.get(update.effective_chat.id, "en"),
     )
 
 
@@ -240,13 +283,16 @@ async def cmd_paid(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             amount = float(context.args[1])
         except ValueError:
             return await update.message.reply_text("Amount must be a number.")
-    try:
-        result = db.record_payment(name, amount)
-    except Exception as exc:  # noqa: BLE001
-        return await update.message.reply_text(f"⚠️ {exc}")
-    await update.message.reply_text(
-        f"✅ Payment recorded for *{result['tenant']}* — ₹{int(result['amount']):,} ({result['month']})",
-        parse_mode="Markdown",
+    tenant = db.find_tenant(name, active_only=True)
+    if not tenant:
+        return await update.message.reply_text(f"⚠️ No active tenant found matching '{name}'")
+    final_amount = amount if amount is not None else float(tenant["rent_amount"] or 0)
+    action = {"name": "record_payment", "args": {"tenant_name": tenant["name"], "amount": final_amount}}
+    await _ask_confirm(
+        update,
+        [action],
+        f"Confirm payment: *{tenant['name']}* — ₹{int(final_amount):,}?",
+        LAST_LANG.get(update.effective_chat.id, "en"),
     )
 
 
@@ -255,14 +301,58 @@ async def cmd_vacate(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         return await _deny(update)
     if not context.args:
         return await update.message.reply_text("Usage: `/vacate Ravi` or `/vacate Ravi 2026-12-31`", parse_mode="Markdown")
-    try:
-        result = db.vacate_tenant(context.args[0], context.args[1] if len(context.args) > 1 else None)
-    except Exception as exc:  # noqa: BLE001
-        return await update.message.reply_text(f"⚠️ {exc}")
-    await update.message.reply_text(
-        f"✅ *{result['tenant']}* has vacated. "
-        f"Bed {result['bed_freed'] or '—'} is now vacant.",
-        parse_mode="Markdown",
+    name = context.args[0]
+    when = context.args[1] if len(context.args) > 1 else None
+    tenant = db.find_tenant(name, active_only=True)
+    if not tenant:
+        return await update.message.reply_text(f"⚠️ No active tenant found matching '{name}'")
+    action = {"name": "vacate_tenant", "args": {"tenant_name": tenant["name"], "date": when}}
+    await _ask_confirm(
+        update,
+        [action],
+        f"Confirm vacate: *{tenant['name']}*" + (f" on {when}" if when else "") + "?",
+        LAST_LANG.get(update.effective_chat.id, "en"),
+    )
+
+
+async def cmd_delete(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Archive one or more tenants (keeps payment history): /delete Ravi, Kumar."""
+    if not _auth(update):
+        return await _deny(update)
+    raw = " ".join(context.args).strip()
+    if not raw:
+        return await update.message.reply_text(
+            "Usage: `/delete Ravi` or `/delete Ravi, Kumar, Priya`\n"
+            "To archive tenants who already left: `/clearvacated`",
+            parse_mode="Markdown",
+        )
+
+    names = [part.strip() for part in re.split(r"[,;]|\band\b", raw) if part.strip()]
+    if len(names) == 1:
+        action = {"name": "delete_tenant", "args": {"tenant_name": names[0]}}
+    else:
+        action = {"name": "delete_tenants", "args": {"tenant_names": names}}
+    await _ask_confirm(
+        update,
+        [action],
+        f"Confirm archive (payment history kept): *{tools.describe_action(action)}*?",
+        LAST_LANG.get(update.effective_chat.id, "en"),
+    )
+
+
+async def cmd_clearvacated(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Archive every tenant who has already vacated (keeps payment history)."""
+    if not _auth(update):
+        return await _deny(update)
+    vacated = [t for t in db.list_tenants(include_vacated=True) if t["status"] == "vacated"]
+    if not vacated:
+        return await update.message.reply_text("Nothing to clear — no vacated tenants.")
+    action = {"name": "delete_vacated", "args": {}}
+    await _ask_confirm(
+        update,
+        [action],
+        f"Confirm archive *{len(vacated)}* vacated tenant(s) (payment history kept)?",
+        LAST_LANG.get(update.effective_chat.id, "en"),
     )
 
 
@@ -292,14 +382,28 @@ async def _process(update: Update, text: str, lang_hint: str | None = None) -> t
     if not history:
         print(f"[chat] first message from chat_id={chat_id}")
 
-    lang = lang_hint or nlp.detect_lang(text)
+    # Trust the words over Whisper's language label: an English sentence is
+    # often mislabelled as Tamil/Hindi, which used to force a reply in the
+    # wrong language. The text itself is the source of truth.
+    detected = nlp.detect_lang(text)
+    if re.search(r"[^\W\d_]", text, re.UNICODE):
+        lang = detected
+    else:
+        lang = lang_hint or detected
     LAST_LANG[chat_id] = lang
 
     tools.clear_pending()
-    reply = await llm.ask(history, text, lang_hint)
+    reply = await llm.ask(history, text, lang)
     pending = tools.take_pending()
-    if pending and reply:
-        PENDING[chat_id] = {"action": pending, "lang": lang, "ts": time.time()}
+    if pending:
+        PENDING[chat_id] = {
+            "action": pending,
+            "lang": lang,
+            "ts": time.time(),
+            "token": secrets.token_hex(4),
+        }
+        if not reply:
+            reply = f"Confirm: {tools.describe_action(pending)}?"
 
     if not reply:
         reply, lang = nlp.answer(text)
@@ -311,17 +415,48 @@ async def _process(update: Update, text: str, lang_hint: str | None = None) -> t
     return reply, lang
 
 
-async def _send_answer(message, reply: str, lang: str, as_voice: bool) -> None:
+async def _send_answer(
+    message, reply: str, lang: str, as_voice: bool, reply_markup=None
+) -> None:
     if as_voice:
         try:
             path = await asyncio.to_thread(voice.speak, reply, lang)
             with open(path, "rb") as audio:
-                await message.reply_audio(audio, title="PG Manager")
+                await message.reply_audio(audio, title="PG Manager", reply_markup=reply_markup)
             os.remove(path)
             return
         except Exception as exc:  # noqa: BLE001
             print(f"[tts] failed: {exc}")
-    await message.reply_text(reply)
+    await message.reply_text(reply, reply_markup=reply_markup)
+
+
+def _apply_pending(item: dict) -> str:
+    actions = item.get("actions") or ([item["action"]] if item.get("action") else [])
+    lang = item["lang"]
+    done: list[str] = []
+    failed: list[str] = []
+    for action in actions:
+        result = tools.execute_pending(action)
+        if result.get("ok"):
+            done.append(tools.describe_action(action))
+        else:
+            failed.append(str(result.get("error", "error")))
+
+    if len(actions) <= 1:
+        return (
+            i18n.t(lang, "done", detail=done[0])
+            if done
+            else i18n.t(lang, "failed", error=failed[0] if failed else "error")
+        )
+    names = ", ".join(done[:6]) + ("…" if len(done) > 6 else "")
+    reply = (
+        i18n.t(lang, "done_many", n=item.get("count") or len(done), names=names)
+        if done
+        else i18n.t(lang, "failed", error=failed[0])
+    )
+    if done and failed:
+        reply += "\n" + i18n.t(lang, "failed", error=failed[0])
+    return reply
 
 
 async def _handle_pending(update: Update, text: str, as_voice: bool) -> bool:
@@ -336,33 +471,8 @@ async def _handle_pending(update: Update, text: str, as_voice: bool) -> bool:
 
     if _is_yes(text):
         PENDING.pop(chat_id, None)
-        actions = item.get("actions") or ([item["action"]] if item.get("action") else [])
-        lang = item["lang"]
-        done: list[str] = []
-        failed: list[str] = []
-        for action in actions:
-            result = tools.execute_pending(action)
-            if result.get("ok"):
-                done.append(tools.describe_action(action))
-            else:
-                failed.append(str(result.get("error", "error")))
-
-        if len(actions) <= 1:
-            reply = (
-                i18n.t(lang, "done", detail=done[0])
-                if done
-                else i18n.t(lang, "failed", error=failed[0] if failed else "error")
-            )
-        else:
-            names = ", ".join(done[:6]) + ("…" if len(done) > 6 else "")
-            reply = (
-                i18n.t(lang, "done_many", n=item.get("count") or len(done), names=names)
-                if done
-                else i18n.t(lang, "failed", error=failed[0])
-            )
-            if done and failed:
-                reply += "\n" + i18n.t(lang, "failed", error=failed[0])
-        await _send_answer(update.message, reply, lang, as_voice)
+        reply = _apply_pending(item)
+        await _send_answer(update.message, reply, item["lang"], as_voice)
         return True
 
     if _is_no(text):
@@ -375,6 +485,35 @@ async def _handle_pending(update: Update, text: str, as_voice: bool) -> bool:
     # Any other request supersedes the pending change.
     PENDING.pop(chat_id, None)
     return False
+
+
+async def on_confirm_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle Yes/No inline confirmation buttons."""
+    if not _auth(update):
+        return await _deny(update)
+
+    query = update.callback_query
+    if not query:
+        return
+    data = query.data or ""
+    action, _, token = data.partition(":")
+    chat_id = update.effective_chat.id
+    item = PENDING.get(chat_id)
+
+    if not item or item.get("token") != token or time.time() - item["ts"] > PENDING_TTL:
+        if item and time.time() - item["ts"] > PENDING_TTL:
+            PENDING.pop(chat_id, None)
+        await query.answer("Expired or already handled.")
+        return
+
+    PENDING.pop(chat_id, None)
+    if action == "confirm":
+        reply = _apply_pending(item)
+    else:
+        reply = i18n.t(item["lang"], "cancelled")
+
+    await query.answer()
+    await update.effective_message.reply_text(reply)
 
 
 async def _send_report(message, text: str, lang: str, fmt: str) -> None:
@@ -422,9 +561,9 @@ IMPORT_FIELDS = [
 
 
 def _import_actions(entries: list[dict]) -> list[dict]:
-    """Turn OCR entries into add/update actions for the database."""
+    """Turn OCR/sheet entries into add/update actions for the database."""
     actions: list[dict] = []
-    for entry in entries[:25]:
+    for entry in entries[:200]:
         name = str(entry.get("name") or "").strip()
         if not name:
             continue
@@ -477,7 +616,6 @@ async def on_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         ext = os.path.splitext(message.document.file_name or "")[1].lower() or ".jpg"
     else:
         return
-
     path = os.path.join(
         tempfile.gettempdir(), f"pg_photo_{chat_id}_{message.message_id}{ext}"
     )
@@ -492,8 +630,9 @@ async def on_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 message, i18n.t(lang, "photo_empty"), lang, as_voice
             )
 
+        token = secrets.token_hex(4)
         PENDING[chat_id] = {
-            "actions": actions, "lang": lang, "ts": time.time(), "count": len(entries)
+            "actions": actions, "lang": lang, "ts": time.time(), "count": len(entries), "token": token
         }
         names = ", ".join(
             f"{entry.get('name')} {entry.get('bed') or ''}".strip()
@@ -506,10 +645,81 @@ async def on_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             i18n.t(lang, "confirm_import", n=len(entries), names=names),
             lang,
             as_voice,
+            reply_markup=_confirm_markup(token),
         )
     except Exception as exc:  # noqa: BLE001
         print(f"[photo] failed: {exc}")
         await _send_answer(message, i18n.t(lang, "photo_fail"), lang, as_voice)
+    finally:
+        if os.path.exists(path):
+            os.remove(path)
+
+
+SHEET_SUFFIXES = (".xlsx", ".xls", ".csv")
+
+
+async def on_sheet(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Read a dropped Excel/CSV file and prepare the tenant import."""
+    if not _auth(update):
+        return await _deny(update)
+
+    message = update.message
+    document = message.document
+    if not document:
+        return
+
+    chat_id = update.effective_chat.id
+    lang = LAST_LANG.get(chat_id, "en")
+    as_voice = report.detect_output(message.caption or "") != "text"
+    raw_name = document.file_name or ""
+    ext = os.path.splitext(raw_name)[1].lower()
+
+    if ext not in SHEET_SUFFIXES:
+        return await _send_answer(
+            message,
+            i18n.t(lang, "sheet_type"),
+            lang,
+            as_voice,
+        )
+
+    path = os.path.join(tempfile.gettempdir(), f"pg_sheet_{chat_id}_{message.message_id}{ext}")
+    try:
+        telegram_file = await document.get_file()
+        await telegram_file.download_to_drive(path)
+
+        try:
+            entries = await asyncio.to_thread(sheet.read_sheet, path)
+        except ValueError as exc:
+            return await _send_answer(
+                message, f"⚠️ {exc}", lang, as_voice
+            )
+
+        actions = _import_actions(entries)
+        if not actions:
+            return await _send_answer(
+                message, i18n.t(lang, "sheet_empty"), lang, as_voice
+            )
+
+        token = secrets.token_hex(4)
+        PENDING[chat_id] = {
+            "actions": actions, "lang": lang, "ts": time.time(), "count": len(entries), "token": token
+        }
+        names = ", ".join(
+            f"{entry.get('name')} {entry.get('bed') or ''}".strip()
+            for entry in entries[:5]
+        )
+        if len(entries) > 5:
+            names += f" +{len(entries) - 5}"
+        await _send_answer(
+            message,
+            i18n.t(lang, "confirm_import_sheet", n=len(entries), names=names),
+            lang,
+            as_voice,
+            reply_markup=_confirm_markup(token),
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"[sheet] failed: {exc}")
+        await _send_answer(message, i18n.t(lang, "sheet_fail"), lang, as_voice)
     finally:
         if os.path.exists(path):
             os.remove(path)
@@ -533,7 +743,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         reply, _ = await _process(update, text)
     except Exception as exc:  # noqa: BLE001
         return await update.message.reply_text(f"⚠️ Something went wrong: {exc}")
-    await update.message.reply_text(reply)
+    pending_item = PENDING.get(update.effective_chat.id)
+    markup = _confirm_markup(pending_item["token"]) if pending_item and pending_item.get("token") else None
+    await update.message.reply_text(reply, reply_markup=markup)
 
 
 async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -577,7 +789,9 @@ async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
         # Voice in -> voice out only (no text echo, no transcription).
         audio_lang = nlp.detect_lang(reply) or lang
-        await _send_answer(message, reply, audio_lang, as_voice=True)
+        pending_item = PENDING.get(message.chat_id)
+        markup = _confirm_markup(pending_item["token"]) if pending_item and pending_item.get("token") else None
+        await _send_answer(message, reply, audio_lang, as_voice=True, reply_markup=markup)
     finally:
         if os.path.exists(path):
             os.remove(path)
@@ -600,10 +814,21 @@ def register(app) -> None:
     app.add_handler(CommandHandler("add", cmd_add))
     app.add_handler(CommandHandler("paid", cmd_paid))
     app.add_handler(CommandHandler("vacate", cmd_vacate))
+    app.add_handler(CommandHandler("delete", cmd_delete))
+    app.add_handler(CommandHandler("clearvacated", cmd_clearvacated))
     app.add_handler(CommandHandler("backup", cmd_backup))
 
+    app.add_handler(CallbackQueryHandler(on_confirm_callback, pattern=r"^(confirm|cancel):"))
     app.add_handler(
         MessageHandler(filters.PHOTO | filters.Document.IMAGE, on_photo)
+    )
+    app.add_handler(
+        MessageHandler(
+            filters.Document.FileExtension("xlsx")
+            | filters.Document.FileExtension("xls")
+            | filters.Document.FileExtension("csv"),
+            on_sheet,
+        )
     )
     app.add_handler(
         MessageHandler((filters.VOICE | filters.AUDIO) & ~filters.COMMAND, on_voice)

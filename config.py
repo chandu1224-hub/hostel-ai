@@ -22,6 +22,9 @@ BOT_TOKEN = _get("TELEGRAM_BOT_TOKEN")
 # Optional: restrict the bot to a single Telegram chat id (the owner)
 OWNER_CHAT_ID = _get("OWNER_CHAT_ID")
 
+# Seed demo data only when explicitly enabled (SEED_DEMO=true)
+SEED_DEMO = _get("SEED_DEMO").lower() == "true"
+
 # Free LLM providers (either one is enough; using both gives a fallback)
 GEMINI_API_KEY = _get("GEMINI_API_KEY")
 GEMINI_MODEL = _get("GEMINI_MODEL", "gemini-2.0-flash")

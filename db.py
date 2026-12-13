@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS tenants (
     join_date         TEXT,
     vacating_date     TEXT,
     bed_id            INTEGER REFERENCES beds(id),
-    status            TEXT NOT NULL DEFAULT 'active',  -- active | vacated
+    status            TEXT NOT NULL DEFAULT 'active',  -- active | vacated | archived
     notes             TEXT,
     created_at        TEXT DEFAULT CURRENT_TIMESTAMP,
     updated_at        TEXT DEFAULT CURRENT_TIMESTAMP
@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS payments (
 
 CREATE INDEX IF NOT EXISTS idx_tenants_status ON tenants(status);
 CREATE INDEX IF NOT EXISTS idx_payments_tenant ON payments(tenant_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_bed ON tenants(bed_id) WHERE status = 'active' AND bed_id IS NOT NULL;
 """
 
 # Same tables, Postgres spelling (used when DB_URL is set).
@@ -102,6 +103,7 @@ CREATE TABLE IF NOT EXISTS payments (
 
 CREATE INDEX IF NOT EXISTS idx_tenants_status ON tenants(status);
 CREATE INDEX IF NOT EXISTS idx_payments_tenant ON payments(tenant_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_bed ON tenants(bed_id) WHERE status = 'active' AND bed_id IS NOT NULL;
 """
 
 # Columns the owner (or the AI) is allowed to write.
@@ -343,7 +345,7 @@ def list_beds(status: str | None = None) -> list[dict]:
 # --------------------------------------------------------------------------
 # tenants
 # --------------------------------------------------------------------------
-def find_tenant(name: str, active_only: bool = False):
+def find_tenant(name: str, active_only: bool = False, include_archived: bool = False):
     name = (name or "").strip()
     if not name:
         return None
@@ -351,6 +353,8 @@ def find_tenant(name: str, active_only: bool = False):
     params: list = [f"%{name}%"]
     if active_only:
         sql += " AND t.status = 'active'"
+    elif not include_archived:
+        sql += " AND t.status <> 'archived'"
     sql += " ORDER BY CASE t.status WHEN 'active' THEN 0 ELSE 1 END, t.id DESC LIMIT 1"
     with connection() as conn:
         row = conn.execute(sql, params).fetchone()
@@ -361,6 +365,8 @@ def list_tenants(query: str | None = None, include_vacated: bool = False) -> lis
     where, params = [], []
     if not include_vacated:
         where.append("t.status = 'active'")
+    else:
+        where.append("t.status <> 'archived'")
     if query:
         where.append("t.name LIKE ?")
         params.append(f"%{query}%")
@@ -439,22 +445,36 @@ def _assign(conn, tenant_id: int, bed_label: str) -> str:
         room = label.split("-")[0] if "-" in label else None
         conn.execute("INSERT INTO beds (label, room) VALUES (?,?)", (label, room))
         row = conn.execute("SELECT * FROM beds WHERE label=?", (label,)).fetchone()
-    if row["status"] == "occupied":
-        holder = conn.execute(
-            "SELECT name FROM tenants WHERE bed_id=? AND status='active'", (row["id"],)
-        ).fetchone()
-        who = f" (occupied by {holder['name']})" if holder else ""
-        raise ValueError(f"Bed {label} is already occupied{who}")
+    holder = conn.execute(
+        "SELECT id, name FROM tenants WHERE bed_id=? AND status='active'", (row["id"],)
+    ).fetchone()
+    if holder and holder["id"] != tenant_id:
+        raise ValueError(f"Bed {label} is already occupied (occupied by {holder['name']})")
+    if row["status"] == "occupied" and not holder:
+        raise ValueError(f"Bed {label} is already occupied")
     conn.execute("UPDATE beds SET status='occupied' WHERE id=?", (row["id"],))
     conn.execute("UPDATE tenants SET bed_id=? WHERE id=?", (row["id"], tenant_id))
     return label
 
 
 def assign_bed(tenant_name: str, bed_label: str) -> dict:
-    tenant = find_tenant(tenant_name)
+    tenant = find_tenant(tenant_name, active_only=True)
     if not tenant:
-        raise ValueError(f"No tenant found matching '{tenant_name}'")
+        raise ValueError(f"No active tenant found matching '{tenant_name}'")
+    label = str(bed_label).strip().upper()
     with connection() as conn:
+        target = conn.execute("SELECT id FROM beds WHERE label=?", (label,)).fetchone()
+        if target and target["id"] == tenant["bed_id"]:
+            return tenant_by_id(tenant["id"])
+        holder = (
+            conn.execute(
+                "SELECT name FROM tenants WHERE bed_id=? AND status='active'", (target["id"],)
+            ).fetchone()
+            if target
+            else None
+        )
+        if holder:
+            raise ValueError(f"Bed {label} is already occupied (occupied by {holder['name']})")
         if tenant["bed_id"]:
             conn.execute("UPDATE beds SET status='vacant' WHERE id=?", (tenant["bed_id"],))
         _assign(conn, tenant["id"], bed_label)
@@ -594,3 +614,50 @@ def dump() -> dict:
                 dict(r) for r in conn.execute("SELECT * FROM payments ORDER BY id")
             ],
         }
+
+# --------------------------------------------------------------------------
+# archiving records (keep payment history)
+# --------------------------------------------------------------------------
+def delete_tenant(tenant_name: str) -> dict:
+    """Archive one tenant and free their bed while keeping payment history."""
+    tenant = find_tenant(tenant_name)
+    if not tenant:
+        raise ValueError(f"No tenant found matching '{tenant_name}'")
+    bed = tenant.get("bed_label")
+    with connection() as conn:
+        if tenant["bed_id"]:
+            conn.execute("UPDATE beds SET status='vacant' WHERE id=?", (tenant["bed_id"],))
+        conn.execute(
+            "UPDATE tenants SET status='archived', bed_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (tenant["id"],),
+        )
+    return {"tenant": tenant["name"], "bed_freed": bed, "archived": True}
+
+
+def delete_tenants(names: list[str]) -> dict:
+    """Archive several tenants in one go. Returns what worked and what did not."""
+    deleted, failed = [], []
+    for name in names:
+        try:
+            deleted.append(delete_tenant(str(name))["tenant"])
+        except Exception as exc:  # noqa: BLE001 - report per name
+            failed.append(f"{name}: {exc}")
+    return {"deleted": deleted, "failed": failed, "count": len(deleted)}
+
+
+def delete_vacated() -> dict:
+    """Archive every tenant who has already vacated, keeping their payment history."""
+    deleted = []
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT id, name, bed_id FROM tenants WHERE status = 'vacated'"
+        ).fetchall()
+        for row in rows:
+            if row["bed_id"]:
+                conn.execute("UPDATE beds SET status='vacant' WHERE id=?", (row["bed_id"],))
+            conn.execute(
+                "UPDATE tenants SET status='archived', bed_id=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (row["id"],),
+            )
+            deleted.append(row["name"])
+    return {"deleted": deleted, "count": len(deleted)}

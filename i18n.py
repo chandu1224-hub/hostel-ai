@@ -38,6 +38,10 @@ T = {
         "photo_fail": "📸 Sorry, I couldn't read that photo. Please send a clearer picture.",
         "photo_empty": "📸 I read the photo but found no tenant entries.",
         "confirm_import": "📸 I read {n} entries: {names}. Add/update them?",
+        "confirm_import_sheet": "📄 I read {n} rows: {names}. Add/update them?",
+        "sheet_fail": "📄 Sorry, I couldn't read that file. Send it as .xlsx or .csv.",
+        "sheet_empty": "📄 I opened the file but found no tenant rows. The first row should have headers like Name, Phone, Bed, Rent.",
+        "sheet_type": "📄 Please send the tenant list as an Excel file (.xlsx) or CSV.",
         "done_many": "✅ Done: {n} entries saved — {names}",
         "fallback": (
             "I can help with beds, tenants, rent and vacating dates.\n"
@@ -63,6 +67,10 @@ T = {
         "photo_fail": "📸 மன்னிக்கவும், அந்தப் படத்தைப் படிக்க முடியவில்லை. தெளிவான படம் அனுப்புங்கள்.",
         "photo_empty": "📸 படத்தைப் படித்தேன், ஆனால் வாடகையாளர் விவரங்கள் இல்லை.",
         "confirm_import": "📸 {n} பதிவுகள் படித்தேன்: {names}. சேர்க்கவா?",
+        "confirm_import_sheet": "📄 {n} வரிசைகள் படித்தேன்: {names}. சேர்க்கவா?",
+        "sheet_fail": "📄 மன்னிக்கவும், அந்தக் கோப்பைப் படிக்க முடியவில்லை. .xlsx அல்லது .csv ஆக அனுப்புங்கள்.",
+        "sheet_empty": "📄 கோப்பைத் திறந்தேன், ஆனால் வாடகையாளர் வரிசைகள் இல்லை. முதல் வரிசையில் Name, Phone, Bed, Rent போன்ற தலைப்புகள் இருக்க வேண்டும்.",
+        "sheet_type": "📄 வாடகையாளர் பட்டியலை Excel (.xlsx) அல்லது CSV ஆக அனுப்புங்கள்.",
         "done_many": "✅ முடிந்தது: {n} பதிவுகள் சேமிக்கப்பட்டன — {names}",
         "fallback": (
             "படுக்கைகள், வாடகையாளர்கள், வாடகை, காலி தேதி பற்றி கேளுங்கள்.\n"
@@ -88,6 +96,10 @@ T = {
         "photo_fail": "📸 माफ़ करें, वह फ़ोटो पढ़ नहीं सका। साफ़ फ़ोटो भेजें।",
         "photo_empty": "📸 फ़ोटो पढ़ी, लेकिन कोई किरायेदार एंट्री नहीं मिली।",
         "confirm_import": "📸 मुझे {n} एंट्री मिलीं: {names}. जोड़ दूं?",
+        "confirm_import_sheet": "📄 मुझे {n} पंक्तियाँ मिलीं: {names}. जोड़ दूं?",
+        "sheet_fail": "📄 माफ़ करें, वह फ़ाइल पढ़ नहीं सका। इसे .xlsx या .csv में भेजें।",
+        "sheet_empty": "📄 फ़ाइल खोली, लेकिन कोई किरायेदार पंक्ति नहीं मिली। पहली पंक्ति में Name, Phone, Bed, Rent जैसे हेडर होने चाहिए।",
+        "sheet_type": "📄 किरायेदार सूची Excel (.xlsx) या CSV में भेजें।",
         "done_many": "✅ हो गया: {n} एंट्री सेव हुईं — {names}",
         "fallback": (
             "बेड, किरायेदार, किराया और खाली होने की तारीख पूछें।\n"

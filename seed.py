@@ -2,6 +2,7 @@
 import sys
 from datetime import date, timedelta
 
+import config
 import db
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -13,6 +14,9 @@ def days(offset: int) -> str:
 
 
 def main() -> None:
+    if not config.SEED_DEMO:
+        print("SEED_DEMO is not true — skipping seed.")
+        return
     db.init_db()
     if db.stats()["beds_total"]:
         print("Database already has beds — skipping seed.")

@@ -1,11 +1,13 @@
-python-telegram-bot>=21.6
+﻿python-telegram-bot>=21.6
 httpx>=0.27
 python-dotenv>=1.0
 gTTS>=2.5
 fpdf2>=2.8
 uharfbuzz>=0.40
 psycopg[binary,pool]>=3.2
+openpyxl>=3.1
 
 # Optional: local offline speech-to-text (large download, not needed if
 # GROQ_API_KEY is set). Python 3.14 may not have wheels yet.
 # faster-whisper>=1.0
+

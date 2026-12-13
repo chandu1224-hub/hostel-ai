@@ -111,6 +111,35 @@ TOOLS = [
         },
     },
     {
+        "name": "delete_tenant",
+        "description": "Archive ONE tenant record (frees their bed while keeping payment history). If a tenant merely left, use vacate_tenant instead.",
+        "parameters": {
+            "type": "object",
+            "properties": {"tenant_name": {"type": "string", "description": "Tenant name (partial ok)."}},
+            "required": ["tenant_name"],
+        },
+    },
+    {
+        "name": "delete_tenants",
+        "description": "Archive SEVERAL tenants at once (keeps payment history). Use when the owner lists multiple names to remove/archive.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "tenant_names": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Names to archive (partial names ok).",
+                }
+            },
+            "required": ["tenant_names"],
+        },
+    },
+    {
+        "name": "delete_vacated",
+        "description": "Archive every tenant who has already vacated (clears old records from the active/vacated list while keeping payment history).",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
         "name": "record_payment",
         "description": "Record a rent payment for a tenant.",
         "parameters": {
@@ -139,7 +168,10 @@ TOOLS = [
 ]
 
 
-MUTATING = {"add_tenant", "update_tenant", "assign_bed", "vacate_tenant", "record_payment"}
+MUTATING = {
+    "add_tenant", "update_tenant", "assign_bed", "vacate_tenant", "record_payment",
+    "delete_tenant", "delete_tenants", "delete_vacated",
+}
 _pending: dict | None = None
 
 
@@ -186,13 +218,22 @@ def describe_action(pending: dict) -> str:
         amount = args.get("amount")
         return f"{tenant} · Rs.{amount}" if amount else f"{tenant} · rent paid"
 
+    if name == "delete_tenant":
+        return f"{tenant} · ARCHIVE record"
+
+    if name == "delete_tenants":
+        names = args.get("tenant_names") or []
+        return f"{len(names)} tenants · ARCHIVE records"
+
+    if name == "delete_vacated":
+        return "all vacated tenants · ARCHIVE records"
+
     return str(tenant)
 
 
 def execute_pending(pending: dict) -> dict:
-    args = dict(pending.get("args") or {})
-    args["_confirmed"] = True
-    return run_tool(pending.get("name", ""), args)
+    args = {k: v for k, v in (pending.get("args") or {}).items() if k != "_confirmed"}
+    return run_tool(pending.get("name", ""), args, confirmed=True)
 
 
 def _tenant_summary(tenant: dict) -> dict:
@@ -217,11 +258,11 @@ def _bed_rows(rows):
     ]
 
 
-def run_tool(name: str, args: dict) -> dict:
+def run_tool(name: str, args: dict, *, confirmed: bool = False) -> dict:
     try:
-        args = args or {}
-        if name in MUTATING and not args.get("_confirmed"):
-            proposed = {"name": name, "args": {k: v for k, v in args.items() if k != "_confirmed"}}
+        args = {k: v for k, v in (args or {}).items() if k != "_confirmed"}
+        if name in MUTATING and not confirmed:
+            proposed = {"name": name, "args": args}
             _set_pending(proposed)
             return {
                 "ok": False,
@@ -263,6 +304,15 @@ def run_tool(name: str, args: dict) -> dict:
 
         if name == "vacate_tenant":
             return {"ok": True, **db.vacate_tenant(args["tenant_name"], args.get("date"))}
+
+        if name == "delete_tenant":
+            return {"ok": True, **db.delete_tenant(args["tenant_name"])}
+
+        if name == "delete_tenants":
+            return {"ok": True, **db.delete_tenants(args.get("tenant_names") or [])}
+
+        if name == "delete_vacated":
+            return {"ok": True, **db.delete_vacated()}
 
         if name == "record_payment":
             return {

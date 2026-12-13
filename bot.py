@@ -107,6 +107,13 @@ def main() -> None:
         )
         return
 
+    if not config.OWNER_CHAT_ID:
+        print(
+            "\n[!] OWNER_CHAT_ID is missing — refusing to start.\n"
+            "    Set OWNER_CHAT_ID in .env to your Telegram chat ID.\n"
+        )
+        return
+
     db.init_db()
     print(f"[db] using {'Postgres' if config.DB_URL else 'SQLite (' + config.DB_PATH + ')'}")
 
@@ -120,7 +127,7 @@ def main() -> None:
     print("✅ PG Manager AI is running. Press Ctrl+C to stop.")
     # Keep queued updates: if the host was asleep or restarting, the owner's
     # message must still be answered when the bot comes back.
-    app.run_polling(drop_pending_updates=False, allowed_updates=["message"])
+    app.run_polling(drop_pending_updates=False, allowed_updates=["message", "callback_query"])
 
 
 if __name__ == "__main__":
