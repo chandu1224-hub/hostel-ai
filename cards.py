@@ -98,6 +98,60 @@ def render_card(text: str, category: str | None = None) -> str:
     return path
 
 
+def render_bed_dashboard(lang: str = "en") -> str:
+    """Render a current-data bed dashboard as a Telegram-friendly PNG image."""
+    import db
+
+    beds = db.list_beds("all")
+    total = len(beds)
+    occupied = sum(1 for bed in beds if bed.get("status") == "occupied")
+    vacant = sum(1 for bed in beds if bed.get("status") == "vacant")
+    occupancy = round(occupied * 100 / total) if total else 0
+    is_ta, is_hi = lang == "ta", lang == "hi"
+
+    title = "படுக்கை நிலவர டாஷ்போர்டு" if is_ta else ("बिस्तर स्थिति डैशबोर्ड" if is_hi else "PG BED OCCUPANCY DASHBOARD")
+    total_label = "மொத்த படுக்கைகள்" if is_ta else ("कुल बिस्तर" if is_hi else "TOTAL BEDS")
+    occupied_label = "நிரம்பியது" if is_ta else ("भरे हुए" if is_hi else "OCCUPIED")
+    vacant_label = "காலி" if is_ta else ("खाली" if is_hi else "VACANT")
+    rate_label = "நிரப்பம்" if is_ta else ("भराव" if is_hi else "OCCUPANCY")
+    room_label = "அறை" if is_ta else ("कमरा" if is_hi else "ROOM")
+    tenant_label = "தங்கியிருப்பவர்" if is_ta else ("निवासी" if is_hi else "TENANT")
+
+    width, margin, header_h = 1080, 32, 235
+    cols, tile_w, tile_h, gap = 4, 246, 104, 14
+    rows = max(1, math.ceil(max(total, 1) / cols))
+    height = header_h + margin + rows * tile_h + (rows - 1) * gap + margin
+    image = Image.new("RGB", (width, height), (242, 246, 252))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((18, 18, width-18, header_h-12), radius=28, fill=(22, 39, 78))
+    draw.text((margin, 40), title, font=_font(34), fill="white")
+    draw.text((margin, 105), f"{total_label}: {total}", font=_font(27), fill=(235, 241, 255))
+    draw.text((margin+280, 105), f"{occupied_label}: {occupied}", font=_font(27), fill=(120, 240, 180))
+    draw.text((margin+520, 105), f"{vacant_label}: {vacant}", font=_font(27), fill=(255, 205, 110))
+    draw.text((margin, 165), f"{rate_label}: {occupancy}%", font=_font(28), fill=(130, 220, 255))
+
+    if not beds:
+        empty = "படுக்கைகள் பதிவு செய்யப்படவில்லை" if is_ta else ("अभी बिस्तर दर्ज नहीं हैं" if is_hi else "No beds have been registered yet.")
+        draw.text((margin, header_h+margin), empty, font=_font(28), fill=(70, 80, 100))
+    for index, bed in enumerate(beds):
+        col, row = index % cols, index // cols
+        x, y = margin + col * (tile_w + gap), header_h + margin + row * (tile_h + gap)
+        is_vacant = bed.get("status") == "vacant"
+        fill, outline = ((255, 245, 220), (225, 145, 30)) if is_vacant else ((222, 248, 235), (35, 160, 105))
+        draw.rounded_rectangle((x, y, x+tile_w, y+tile_h), radius=16, fill=fill, outline=outline, width=3)
+        label = str(bed.get("label") or "—")
+        status = vacant_label if is_vacant else occupied_label
+        draw.text((x+12, y+8), label, font=_font(23), fill=(25, 40, 65))
+        draw.text((x+12, y+40), status, font=_font(19), fill=outline)
+        detail = str(bed.get("tenant") or bed.get("room") or "")
+        if detail:
+            draw.text((x+12, y+68), detail[:20], font=_font(17), fill=(60, 70, 85))
+
+    path = os.path.join(tempfile.gettempdir(), f"pg_bed_dashboard_{os.getpid()}_{abs(hash((tuple((b.get('label'), b.get('status'), b.get('tenant')) for b in beds), lang))) % 1000000}.png")
+    image.save(path, "PNG", optimize=True)
+    return path
+
+
 def render_bed_report(lang: str = "en") -> str:
     """Render a detailed animated bed report; vacant tiles pulse gently."""
     import db
