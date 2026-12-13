@@ -51,3 +51,7 @@ VOICE_LANG = _get("VOICE_LANG", "ta")
 
 # Default reply language when nothing can be detected
 DEFAULT_LANG = "en"
+
+# Optional Cloudflare AI-generated companion images
+CLOUDFLARE_ACCOUNT_ID = _get("CLOUDFLARE_ACCOUNT_ID")
+CLOUDFLARE_API_TOKEN = _get("CLOUDFLARE_API_TOKEN")
