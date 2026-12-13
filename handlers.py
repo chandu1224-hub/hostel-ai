@@ -745,7 +745,19 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return await update.message.reply_text(f"⚠️ Something went wrong: {exc}")
     pending_item = PENDING.get(update.effective_chat.id)
     markup = _confirm_markup(pending_item["token"]) if pending_item and pending_item.get("token") else None
-    await update.message.reply_text(reply, reply_markup=markup)
+    # Local Pillow response cards are a presentation enhancement; plain text remains the fallback.
+    card_path = None
+    try:
+        import cards
+        card_path = cards.render_card(reply)
+        with open(card_path, "rb") as photo:
+            await update.message.reply_photo(photo=photo, caption=reply, reply_markup=markup)
+    except Exception as exc:  # noqa: BLE001 - card failures must not block the bot reply
+        print(f"[cards] render/send failed; falling back to text: {exc}")
+        await update.message.reply_text(reply, reply_markup=markup)
+    finally:
+        if card_path and os.path.exists(card_path):
+            os.remove(card_path)
 
 
 async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
