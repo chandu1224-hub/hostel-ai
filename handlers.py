@@ -836,7 +836,7 @@ async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         bed_intent = nlp.detect_intent(transcript)
         bed_terms = (
             "bed", "beds", "vacant", "occupancy", "occupied", "room",
-            "படுக்க", "காலி", "நிரம்ப", "kitne", "khali", "bistar",
+            "படுக்க", "காலி", "நிரம்ப", "kitne", "khali", "bistar",\n            "बिस्तर", "खाली", "भरे", "कमरा",
         )
         dashboard_requested = bed_intent in (
             "stats", "vacant_list", "occupied_list", "tenants"
