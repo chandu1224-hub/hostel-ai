@@ -795,8 +795,9 @@ async def _send_ai_visual(message, answer: str, user_text: str = "") -> None:
         VISUAL_PROMPTS[token] = (answer[:900], user_text[:900])
         if len(VISUAL_PROMPTS) > 500:
             VISUAL_PROMPTS.pop(next(iter(VISUAL_PROMPTS)))
+        # No regenerate control: each answer receives one automatically generated,
+        # answer-grounded visual. Keep only the non-regeneration explore action.
         markup = InlineKeyboardMarkup([[
-            InlineKeyboardButton("🔄 Regenerate", callback_data=f"visual:again:{token}"),
             InlineKeyboardButton("💡 Explore idea", callback_data=f"visual:idea:{token}"),
         ]])
         filename = ai_visual.suggested_filename(image_bytes)
@@ -821,7 +822,8 @@ async def on_visual_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if action == "idea":
         await query.message.reply_text("This illustration accompanies the previous answer. Ask a follow-up in chat to explore the topic further.")
         return
-    _spawn_visual_task(_send_ai_visual(query.message, answer, user_text + " (fresh visual variation)"))
+    # Regeneration is intentionally disabled; the image is generated once from
+    # the original final answer and no variation callback is exposed.
 
 async def _send_animated_feedback(message, kind: str) -> None:
     """Send a small original animated GIF as Telegram animation feedback."""
@@ -921,7 +923,7 @@ def register(app) -> None:
     app.add_handler(CommandHandler("backup", cmd_backup))
 
     app.add_handler(CallbackQueryHandler(on_confirm_callback, pattern=r"^(confirm|cancel):"))
-    app.add_handler(CallbackQueryHandler(on_visual_callback, pattern=r"^visual:(again|idea):"))
+    app.add_handler(CallbackQueryHandler(on_visual_callback, pattern=r"^visual:idea:"))
     app.add_handler(
         MessageHandler(filters.PHOTO | filters.Document.IMAGE, on_photo)
     )
