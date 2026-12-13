@@ -9,20 +9,11 @@ import httpx
 
 import config
 
-TTS_LANGS = {"en", "ta", "hi", "te", "kn", "ml", "bn", "mr", "gu"}
+TTS_LANGS = {"en", "ta"}
 
 _NAME_TO_CODE = {
     "english": "en",
     "tamil": "ta",
-    "hindi": "hi",
-    "telugu": "te",
-    "kannada": "kn",
-    "malayalam": "ml",
-    "bengali": "bn",
-    "marathi": "mr",
-    "gujarati": "gu",
-    "punjabi": "pa",
-    "urdu": "ur",
 }
 
 
@@ -31,9 +22,7 @@ def _normalise_lang(value: str | None) -> str:
     code = _NAME_TO_CODE.get(value)
     if not code:
         code = value[:2] if value[:2] in _NAME_TO_CODE.values() else "en"
-    # Whisper often labels Hindi speech as Urdu; treat it as Hindi so the
-    # reply and the voice note come back in Hindi.
-    return "hi" if code == "ur" else code
+    return code
 
 
 # --------------------------------------------------------------------------
@@ -79,7 +68,7 @@ def _transcribe_groq(path: str) -> tuple[str, str]:
             )
         if response.status_code == 200:
             data = response.json()
-            return (data.get("text") or "").strip(), _normalise_lang(data.get("language"))
+            return (data.get("text") or "").strip(), _normalise_lang(data.get("language") or config.VOICE_LANG)
 
         last_error = f"{model}: {response.status_code} {response.text[:300]}"
         print(f"[stt] {last_error}")
@@ -99,7 +88,7 @@ def _transcribe_local(path: str) -> tuple[str, str]:
     model = WhisperModel(config.WHISPER_MODEL, device="cpu", compute_type="int8")
     segments, info = model.transcribe(path, vad_filter=True)
     text = " ".join(segment.text.strip() for segment in segments).strip()
-    return text, _normalise_lang(info.language)
+    return text, _normalise_lang(info.language or config.VOICE_LANG)
 
 
 # --------------------------------------------------------------------------

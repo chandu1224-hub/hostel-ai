@@ -12,24 +12,22 @@ FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 _FONTS = [
     ("Noto", "NotoSans-Regular.ttf"),
     ("NotoTamil", "NotoSansTamil-Regular.ttf"),
-    ("NotoDeva", "NotoSansDevanagari-Regular.ttf"),
     ("NotoTelugu", "NotoSansTelugu-Regular.ttf"),
     ("NotoKannada", "NotoSansKannada-Regular.ttf"),
     ("NotoMalayalam", "NotoSansMalayalam-Regular.ttf"),
 ]
-_FALLBACKS = ["NotoTamil", "NotoDeva", "NotoTelugu", "NotoKannada", "NotoMalayalam"]
+_FALLBACKS = ["NotoTamil"]
 
 # --------------------------------------------------------------------------
 # output format detection
 # --------------------------------------------------------------------------
-PDF_WORDS = ["pdf", "document", "doc file", "பிடிஎஃப்", "ஆவணம்", "கோப்பு", "पीडीएफ", "फाइल", "दस्तावेज", "डॉक्यूमेंट"]
-TABLE_WORDS = ["table", "tabular", "அட்டவணை", "டேபிள்", "टेबल", "सारणी", "तालिका"]
+PDF_WORDS = ["pdf", "document", "doc file", "பிடிஎஃப்", "ஆவணம்", "கோப்பு"]
+TABLE_WORDS = ["table", "tabular", "அட்டவணை", "டேபிள்"]
 TEXT_WORDS = [
     "as text", "in text", "text format", "text me", "type it", "not voice",
     "no voice", "send text", "as a message", "in message", "as message",
     "message only", "only message", "plain text",
     "எழுத்தில்", "உரையாக", "டெக்ஸ்ட்", "மெசேஜ்", "குரல் வேண்டாம்",
-    "टेक्स्ट", "लिखकर", "मैसेज", "आवाज़ नहीं", "लिखित",
 ]
 # These always mean "just give me text", even if PDF/table words appear too.
 STRONG_TEXT = [
@@ -37,15 +35,13 @@ STRONG_TEXT = [
     "in text only", "no audio", "no voice", "not voice", "without audio",
     "without voice", "no sound",
     "குரல் வேண்டாம்", "ஆடியோ வேண்டாம்", "எழுத்தில் மட்டும்",
-    "आवाज़ नहीं", "वॉइस नहीं", "ऑडियो नहीं", "सिर्फ टेक्स्ट", "केवल टेक्स्ट",
-    "टेक्स्ट में ही",
 ]
 
 _NEG_PREFIX_RE = re.compile(
     r"(?:no|not|don'?t|do not|without|avoid|skip|instead of|don'?t want|do not want|"
     r"not need|no need for)\s+(?:a\s+|an\s+|the\s+)?$"
 )
-_NEG_AFTER = ["வேண்டாம்", "வேண்டா", "இல்லை", "नहीं", "मत", "बिना"]
+_NEG_AFTER = ["வேண்டாம்", "வேண்டா", "இல்லை", ]
 
 
 def _requested(low: str, words: list[str]) -> bool:
@@ -132,22 +128,7 @@ LABELS = {
         "active": "தங்கியிருப்பவர்கள்", "rent_over": "நிலுவை வாடகை",
         "vac30": "30 நாட்களில் காலி", "generated": "உருவாக்கப்பட்டது",
     },
-    "hi": {
-        "title_stats": "पीजी सारांश",
-        "title_vacant": "खाली बेड",
-        "title_occupied": "भरे बेड",
-        "title_tenants": "सक्रिय किरायेदार",
-        "title_rent": "बकाया किराया",
-        "title_vacating": "जल्द खाली होने वाले",
-        "item": "विवरण", "value": "संख्या",
-        "bed": "बेड", "room": "कमरा", "rent": "किराया", "tenant": "किरायेदार",
-        "name": "नाम", "advance": "एडवांस", "next_due": "अगली तारीख",
-        "due_date": "देय तिथि", "days_late": "देरी के दिन",
-        "vac_date": "खाली होने की तारीख", "days_left": "बचे दिन",
-        "total_beds": "कुल बेड", "vacant": "खाली", "occupied": "भरे",
-        "active": "सक्रिय किरायेदार", "rent_over": "बकाया किराया",
-        "vac30": "30 दिन में खाली", "generated": "बनाया गया",
-    },
+
 }
 
 

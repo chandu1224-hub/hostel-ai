@@ -9,22 +9,10 @@ import db
 import i18n
 
 # Unicode script ranges for the languages we care about.
-SCRIPTS = {
-    "ta": "\u0B80-\u0BFF",   # Tamil
-    "hi": "\u0900-\u097F",   # Devanagari (Hindi / Marathi)
-    "te": "\u0C00-\u0C7F",   # Telugu
-    "kn": "\u0C80-\u0CFF",   # Kannada
-    "ml": "\u0D00-\u0D7F",   # Malayalam
-    "bn": "\u0980-\u09FF",   # Bengali
-    "gu": "\u0A80-\u0AFF",   # Gujarati
-    "pa": "\u0A00-\u0A7F",   # Gurmukhi
-}
+SCRIPTS = {"ta": "\u0B80-\u0BFF"}
 
 # Romanised hints (people often type Tamil/Hindi in English letters).
-ROMAN_HINTS = {
-    "ta": ["evlo", "ethana", "etthana", "enga", "irukku", "iruku", "kaali", "vaadagai", "vadagai", "yaaru", "podu", "padukkai"],
-    "hi": ["kitne", "kitni", "khali", "khaali", "kab", "kiraya", "kirya", "kaun", "batao", "bata", "kamra", "bhara", "paisa"],
-}
+ROMAN_HINTS = {"ta": ["evlo", "ethana", "etthana", "enga", "irukku", "iruku", "kaali", "vaadagai", "vadagai", "yaaru", "podu", "padukkai"]}
 
 
 def detect_lang(text: str) -> str:
@@ -50,16 +38,16 @@ def detect_lang(text: str) -> str:
 # --------------------------------------------------------------------------
 # intent keywords
 # --------------------------------------------------------------------------
-TENANT_WORDS = ["tenant", "tenants", "வாடகையாள", "குடியிருப்ப", "किरायेदार", "டெனன்ட்"]
-RENT_WORDS = ["rent", "due", "unpaid", "not paid", "pending", "வாடகை", "கட்டணம்", "बकाया", "किराया", "भुगतान", "पैसा", "किराया"]
-VACATING_WORDS = ["vacat", "leav", "move out", "move-out", "வெளியேற", "காலி செய்", "खाली कर", "छोड़", "जाने"]
-VACANT_WORDS = ["vacant", "available", "free", "காலி", "खाली", "उपलब्ध", "khali", "khaali", "kaali"]
-OCCUPIED_WORDS = ["occupied", "full", "நிரம்ப", "भरे", "भरा", "occupy"]
-LIST_WORDS = ["which", "list", "show", "names", "number", "காட்டு", "எவை", "எந்த", "பட்டியல்", "कौन", "दिखा", "सूची", "नंबर"]
+TENANT_WORDS = ["tenant", "tenants", "வாடகையாள", "குடியிருப்ப", "டெனன்ட்"]
+RENT_WORDS = ["rent", "due", "unpaid", "not paid", "pending", "வாடகை", "கட்டணம்", ]
+VACATING_WORDS = ["vacat", "leav", "move out", "move-out", "வெளியேற", "காலி செய்"]
+VACANT_WORDS = ["vacant", "available", "free", "காலி", "kaali"]
+OCCUPIED_WORDS = ["occupied", "full", "நிரம்ப", "occupy"]
+LIST_WORDS = ["which", "list", "show", "names", "number", "காட்டு", "எவை", "எந்த", "பட்டியல்"]
 STATS_WORDS = [
     "how many bed", "how many beds", "total bed", "total beds", "occupancy",
     "summary", "overview", "stats", "position", "status of the pg",
-    "எத்தனை படுக்கை", "மொத்த", "कितने बेड", "कितनी बेड", "कुल बेड", "हालत", "स्थिति", "सारांश",
+    "எத்தனை படுக்கை", "மொத்த",
 ]
 
 

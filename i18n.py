@@ -5,19 +5,7 @@ Anything else falls back to English - the LLM path replies in the user's
 language automatically, so this table only matters for offline/free mode.
 """
 
-LANG_NAMES = {
-    "en": "English",
-    "ta": "Tamil",
-    "hi": "Hindi",
-    "te": "Telugu",
-    "kn": "Kannada",
-    "ml": "Malayalam",
-    "bn": "Bengali",
-    "mr": "Marathi",
-    "gu": "Gujarati",
-    "pa": "Punjabi",
-}
-
+LANG_NAMES = {"en": "English", "ta": "Tamil"}
 T = {
     "en": {
         "stats": (
@@ -77,35 +65,7 @@ T = {
             "உதா: “எத்தனை படுக்கைகள் காலி?”"
         ),
     },
-    "hi": {
-        "stats": (
-            "🏠 कुल बेड: {total} · खाली: {vacant} · भरे: {occupied}\n"
-            "👥 किरायेदार: {tenants}\n"
-            "💰 बकाया किराया: {due}\n"
-            "🚪 30 दिन में खाली: {soon}"
-        ),
-        "vacant": "🟢 खाली बेड ({n}):\n{lines}",
-        "occupied": "🔴 भरे बेड ({n}):\n{lines}",
-        "tenants": "👥 किरायेदार ({n}):\n{lines}",
-        "rent": "💰 बकाया किराया ({n}):\n{lines}",
-        "vacating": "🚪 जल्द खाली होने वाले ({n}):\n{lines}",
-        "none": "✅ अभी कुछ नहीं है।",
-        "done": "✅ हो गया: {detail}",
-        "cancelled": "ठीक है, रद्द कर दिया।",
-        "failed": "⚠️ नहीं हो सका: {error}",
-        "photo_fail": "📸 माफ़ करें, वह फ़ोटो पढ़ नहीं सका। साफ़ फ़ोटो भेजें।",
-        "photo_empty": "📸 फ़ोटो पढ़ी, लेकिन कोई किरायेदार एंट्री नहीं मिली।",
-        "confirm_import": "📸 मुझे {n} एंट्री मिलीं: {names}. जोड़ दूं?",
-        "confirm_import_sheet": "📄 मुझे {n} पंक्तियाँ मिलीं: {names}. जोड़ दूं?",
-        "sheet_fail": "📄 माफ़ करें, वह फ़ाइल पढ़ नहीं सका। इसे .xlsx या .csv में भेजें।",
-        "sheet_empty": "📄 फ़ाइल खोली, लेकिन कोई किरायेदार पंक्ति नहीं मिली। पहली पंक्ति में Name, Phone, Bed, Rent जैसे हेडर होने चाहिए।",
-        "sheet_type": "📄 किरायेदार सूची Excel (.xlsx) या CSV में भेजें।",
-        "done_many": "✅ हो गया: {n} एंट्री सेव हुईं — {names}",
-        "fallback": (
-            "बेड, किरायेदार, किराया और खाली होने की तारीख पूछें।\n"
-            "जैसे: “कितने बेड खाली हैं?”"
-        ),
-    },
+
 }
 
 

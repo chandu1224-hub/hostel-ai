@@ -33,9 +33,9 @@ PENDING_TTL = 600  # seconds
 
 YES_WORDS = {
     "yes", "yeah", "yep", "yup", "ok", "okay", "sure", "confirm", "confirmed",
-    "correct", "haan", "han", "ha", "theek", "thik", "karo", "kardo", "proceed",
+    "correct", "proceed",
 }
-NO_WORDS = {"no", "nope", "cancel", "stop", "never", "nahi", "mat"}
+NO_WORDS = {"no", "nope", "cancel", "stop", "never"}
 
 
 def _is_yes(text: str) -> bool:
@@ -44,7 +44,7 @@ def _is_yes(text: str) -> bool:
         return True
     return any(
         word in low
-        for word in ["do it", "go ahead", "சரி", "ஆம்", "ஆமாம்", "செய்", "போடு", "हाँ", "हां", "ठीक", "कर दो", "जी हाँ"]
+        for word in ["do it", "go ahead", "சரி", "ஆம்", "ஆமாம்", "செய்", "போடு"]
     )
 
 
@@ -54,17 +54,16 @@ def _is_no(text: str) -> bool:
         return True
     return any(
         word in low
-        for word in ["don't", "வேண்டாம்", "இல்லை", "नहीं", "मत करो", "रद्द"]
+        for word in ["don't", "வேண்டாம்", "இல்லை"]
     )
 
 WELCOME = (
     "👋 Welcome to *PG Manager AI*!\n\n"
     "I track your beds, tenants, rent and vacating dates — by text or voice, "
-    "in English, தமிழ் or हिंदी.\n\n"
+    "in English or தமிழ்.\n\n"
     "*Try asking:*\n"
     "• How many beds are vacant?\n"
     "• எத்தனை படுக்கைகள் காலி?\n"
-    "• कितने बेड खाली हैं?\n"
     "• Who hasn’t paid rent?\n"
     "• Who is vacating this month?\n\n"
     "*Quick commands:*\n"
@@ -745,7 +744,19 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return await update.message.reply_text(f"⚠️ Something went wrong: {exc}")
     pending_item = PENDING.get(update.effective_chat.id)
     markup = _confirm_markup(pending_item["token"]) if pending_item and pending_item.get("token") else None
-    await update.message.reply_text(reply, reply_markup=markup)
+    # Local Pillow response cards are a presentation enhancement; plain text remains the fallback.
+    card_path = None
+    try:
+        import cards
+        card_path = cards.render_card(reply)
+        with open(card_path, "rb") as photo:
+            await update.message.reply_photo(photo=photo, caption=reply, reply_markup=markup)
+    except Exception as exc:  # noqa: BLE001 - card failures must not block the bot reply
+        print(f"[cards] render/send failed; falling back to text: {exc}")
+        await update.message.reply_text(reply, reply_markup=markup)
+    finally:
+        if card_path and os.path.exists(card_path):
+            os.remove(card_path)
 
 
 async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

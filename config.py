@@ -46,5 +46,8 @@ PORT = _get("PORT", "7860")
 # faster-whisper is installed)
 WHISPER_MODEL = _get("WHISPER_MODEL", "small")
 
+# Default voice transcription language (Whisper-compatible code).
+VOICE_LANG = _get("VOICE_LANG", "ta")
+
 # Default reply language when nothing can be detected
 DEFAULT_LANG = "en"
