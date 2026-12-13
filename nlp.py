@@ -9,10 +9,13 @@ import db
 import i18n
 
 # Unicode script ranges for the languages we care about.
-SCRIPTS = {"ta": "\u0B80-\u0BFF"}
+SCRIPTS = {"ta": "\\u0B80-\\u0BFF", "hi": "\\u0900-\\u097F"}
 
 # Romanised hints (people often type Tamil/Hindi in English letters).
-ROMAN_HINTS = {\n    "ta": ["evlo", "ethana", "etthana", "enga", "irukku", "iruku", "kaali", "vaadagai", "vadagai", "yaaru", "podu", "padukkai"],\n    "hi": ["kitne", "kitna", "khali", "khaali", "bistar", "kiraya", "kaun", "batao", "hai", "hain", "mera", "mere"],\n}
+ROMAN_HINTS = {
+    "ta": ["evlo", "ethana", "etthana", "enga", "irukku", "iruku", "kaali", "vaadagai", "vadagai", "yaaru", "podu", "padukkai"],
+    "hi": ["kitne", "kitna", "khali", "khaali", "bistar", "kiraya", "kaun", "batao", "hai", "hain", "mera", "mere"],
+}
 
 
 def detect_lang(text: str) -> str:
