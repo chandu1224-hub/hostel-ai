@@ -7,6 +7,9 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
+# FreeType/Harfbuzz/Fribidi support Tamil shaping in Pillow cards.
+RUN apt-get update && apt-get install -y --no-install-recommends libfreetype6 libharfbuzz0b libfribidi0 && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
