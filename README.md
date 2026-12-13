@@ -194,3 +194,12 @@ multiple PG owners.
   self-host a model.
 - To turn text replies into true Telegram *voice notes* (instead of audio files),
   install **FFmpeg** and convert mp3 → ogg/opus before `sendVoice`.
+
+
+## AI-generated companion visuals (optional)
+
+Normal text and voice conversation answers may be followed by a separately generated AI illustration. Existing text, voice, GIF, response cards, and dashboard behavior remains intact. Telegram buttons allow regenerating the image or exploring the idea in chat. Image-generation errors are non-blocking.
+
+Enable by setting CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in deployment environment. The token should have Workers AI: Run permission. Blank settings disable the feature. Cloudflare Workers AI free plan has a shared daily neuron allocation; quota/rate-limit failures cause visuals to skip until available, with no paid-provider fallback. See https://developers.cloudflare.com/workers-ai/platform/pricing/.
+
+The response text is used to generate the image prompt. Common phone numbers, email addresses, currency amounts and long digit sequences are scrubbed, but this is not complete anonymization.

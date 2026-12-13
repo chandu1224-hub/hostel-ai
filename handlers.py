@@ -22,10 +22,12 @@ import sheet
 import tools
 import vision
 import voice
+import ai_visual
 
 HISTORY: dict[int, list[dict]] = {}
 MAX_HISTORY = 12
 LAST_LANG: dict[int, str] = {}
+VISUAL_PROMPTS: dict[str, tuple[str, str]] = {}
 
 # Data-changing actions waiting for a yes/no confirmation.
 PENDING: dict[int, dict] = {}
@@ -768,7 +770,43 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     finally:
         if card_path and os.path.exists(card_path):
             os.remove(card_path)
+    await _send_ai_visual(update.message, reply, text)
 
+
+async def _send_ai_visual(message, answer: str, user_text: str = "") -> None:
+    try:
+        image_bytes = await ai_visual.generate(answer, user_text)
+        if not image_bytes:
+            return
+        token = secrets.token_hex(4)
+        VISUAL_PROMPTS[token] = (answer[:900], user_text[:900])
+        if len(VISUAL_PROMPTS) > 500:
+            VISUAL_PROMPTS.pop(next(iter(VISUAL_PROMPTS)))
+        markup = InlineKeyboardMarkup([[
+            InlineKeyboardButton("🔄 Regenerate", callback_data=f"visual:again:{token}"),
+            InlineKeyboardButton("💡 Explore idea", callback_data=f"visual:idea:{token}"),
+        ]])
+        await message.reply_photo(photo=image_bytes, reply_markup=markup)
+    except Exception as exc:
+        print(f"[ai-visual] generation/send failed: {exc}")
+
+async def on_visual_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not _auth(update):
+        return await _deny(update)
+    query = update.callback_query
+    if not query:
+        return
+    _, action, token = (query.data or "").split(":", 2)
+    item = VISUAL_PROMPTS.get(token)
+    if not item:
+        await query.answer("This image interaction has expired.", show_alert=True)
+        return
+    answer, user_text = item
+    await query.answer()
+    if action == "idea":
+        await query.message.reply_text("This illustration accompanies the previous answer. Ask a follow-up in chat to explore the topic further.")
+        return
+    await _send_ai_visual(query.message, answer, user_text + " (fresh visual variation)")
 
 async def _send_animated_feedback(message, kind: str) -> None:
     """Send a small original animated GIF as Telegram animation feedback."""
@@ -863,6 +901,7 @@ async def on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
         # Text and voice note are both sent for every successful voice query.
         await _send_answer(message, reply, audio_lang, as_voice=True, reply_markup=markup)
+        await _send_ai_visual(message, reply, transcript)
     except Exception as exc:  # noqa: BLE001
         print(f"[voice] handler failed: {exc}")
         await _send_animated_feedback(message, "error")
@@ -894,6 +933,7 @@ def register(app) -> None:
     app.add_handler(CommandHandler("backup", cmd_backup))
 
     app.add_handler(CallbackQueryHandler(on_confirm_callback, pattern=r"^(confirm|cancel):"))
+    app.add_handler(CallbackQueryHandler(on_visual_callback, pattern=r"^visual:(again|idea):"))
     app.add_handler(
         MessageHandler(filters.PHOTO | filters.Document.IMAGE, on_photo)
     )
